@@ -1,0 +1,22 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Ask Goose about Faker date tests",
+      "type": "process",
+      "command": "bash",
+      "args": ["${workspaceFolder}/.vscode/run-goose.sh", "${input:gooseDateQuestion}"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "gooseDateQuestion",
+      "type": "promptString",
+      "description": "Public question about Faker date tests (sent to Gemini)",
+      "default": "Which test file checks that a generated Polish PESEL encodes a birth date? Report the path, the exact test name, and one sentence explaining it."
+    }
+  ]
+}
