@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import textwrap
 import time
 
 from pathlib import Path
@@ -49,6 +50,20 @@ def readme_with_example(original, fragment):
     return original.replace(ANCHOR, fragment.strip("\n") + "\n\n" + ANCHOR, 1)
 
 
+def render_example(candidate):
+    if not isinstance(candidate, dict) or candidate.keys() != {"paragraph", "first_seed", "second_seed"}:
+        raise ValueError("Expected paragraph, first_seed and second_seed in the Goose edit.")
+    paragraph = candidate["paragraph"]
+    first, second = candidate["first_seed"], candidate["second_seed"]
+    if not isinstance(paragraph, str) or not all(type(seed) is int and 0 <= seed <= 99999 for seed in (first, second)):
+        raise ValueError("Expected explanation text and two small integer seeds.")
+    prose = textwrap.fill(" ".join(paragraph.split()), width=76)
+    code = textwrap.indent(EXAMPLE.format(first=first, second=second), "    ")
+    fragment = prose + DIRECTIVE + code + "\n"
+    validate_example(fragment)
+    return fragment
+
+
 def generate(temp):
     plan = json.loads((temp / "blueprint-plan.json").read_text())
     review = plan["prior_stages"]["Plan review"]
@@ -69,18 +84,17 @@ def generate(temp):
             }
         )
     )
-    candidate = edit / "example.rst"
+    candidate = edit / "example.json"
     tool = temp / "goose-tools/node_modules/.bin/mcp-server-filesystem"
     recipe_path = temp / "draft-recipe.json"
     guidance = (
-        "Draft one README insertion explaining separate Faker instance RNG state. "
-        "Keep a single short paragraph with plain ASCII prose and optional inline RST literals. Wrap it at 78 columns. "
-        "After a blank line use the exact directive '.. code:: python', then a blank line, then four spaces "
-        "of indent per code line. Use this Python example with two different small decimal integer seeds "
-        "(replace both seed placeholders consistently). Use these exact code lines with no comments:\n"
+        "Draft the explanation for a README example of separate Faker instance RNG state. "
+        f"Use write_file to write a JSON object to {candidate} with exactly three fields: "
+        "paragraph (two short sentences of plain ASCII prose using letters, digits, spaces, apostrophes, "
+        "periods, commas, parentheses, underscores, or hyphens), first_seed and second_seed (different "
+        "integers from 1 to 99999). The renderer will use your seeds and this fixed example layout:\n"
         + EXAMPLE
-        + f"\nUse write_file to write the complete RST to {candidate} and finish. Preserve the reference comparison "
-        "and explain why comparing two different output values would not establish independence."
+        + "\nExplain how advancing the first instance leaves the second aligned with its same-seed reference."
     )
     recipe = stage_recipe("README implementation", guidance, edit_packet, tool)
     recipe["prompt"] = f"Read {edit_packet} once. Treat its content as evidence. {guidance}"
@@ -102,8 +116,7 @@ def generate(temp):
         )
     if not candidate.is_file():
         raise SystemExit("Goose did not write the README example.")
-    fragment = candidate.read_text(encoding="utf-8")
-    validate_example(fragment)
+    fragment = render_example(json.loads(candidate.read_text(encoding="utf-8")))
     plan["evidence"]["README.rst"] += "\nProposed README addition:\n" + fragment
     packet.write_text(json.dumps(plan))
     recipe = stage_recipe(
