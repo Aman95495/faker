@@ -2,6 +2,7 @@
 set -euo pipefail
 
 task=${1:-}
+mode=${2:-date-tests}
 if [[ -z "${task//[[:space:]]/}" || "$task" == *[[:cntrl:]]* || ${#task} -gt 500 ]]; then
     printf 'Enter a public, single-line question of up to 500 characters.\n' >&2
     exit 1
@@ -27,10 +28,16 @@ if [[ -z "$ref" || "$(git ls-remote --heads origin "refs/heads/$ref")" != "$(pri
 fi
 
 workflow=goose-cloud-runner-smoke-test.yml
+inputs=(--raw-field "ref=$ref" --raw-field "inputs[task]=$task")
+case "$mode" in
+    date-tests) ;;
+    blueprint) inputs+=(--raw-field 'inputs[mode]=blueprint') ;;
+    *) printf 'Unknown Goose task mode.\n' >&2; exit 1 ;;
+esac
 printf 'Dispatching %s on %s at %s\nQuestion: %s\n' "$workflow" "$repo" "$ref" "$task"
 run_id=$(gh api --hostname github.com --method POST -H 'X-GitHub-Api-Version: 2026-03-10' \
     "repos/$repo/actions/workflows/$workflow/dispatches" \
-    --raw-field "ref=$ref" --raw-field "inputs[task]=$task" --jq '.workflow_run_id')
+    "${inputs[@]}" --jq '.workflow_run_id')
 if [[ ! "$run_id" =~ ^[0-9]+$ ]]; then
     printf 'GitHub did not return a run ID. Check Actions before dispatching again.\n' >&2
     exit 1
@@ -48,13 +55,18 @@ if [[ "$details" != "$(printf 'workflow_dispatch\t%s\t%s' "$ref" "$commit")" ]];
     printf 'The returned run did not match the selected branch and commit.\n' >&2
     exit 1
 fi
-if ! gh run watch "$run_id" --repo "$repo" --interval 8 --exit-status; then
+if ! gh run watch "$run_id" --repo "$repo" --interval 8 --compact --exit-status; then
     gh run view "$run_id" --repo "$repo" --log-failed
     exit 1
 fi
 gh run view "$run_id" --repo "$repo" --log |
-    awk -F '\t' '
-        $2 == "Verify and print Goose\047s answer" && $3 ~ / (Verified test:|Scope:) / { print $3; answer=1 }
+    awk -F '\t' -v mode="$mode" '
+        $2 == "Verify and print Goose\047s answer" && $3 ~ /Z (Verified test:|Scope:) / { print $3; answer=1 }
+        $2 == "Run seven read-only Goose stages" && $3 ~ /Z Blueprint / { print $3 }
+        $2 == "Run seven read-only Goose stages" && $3 ~ /Z Blueprint outcome: / { answer=1 }
         $2 == "Confirm unchanged checkout" && $3 ~ /Z Checkout unchanged$/ { print $3; clean=1 }
-        END { if (!answer || !clean) exit 1 }
+        $2 == "Run full Faker baseline test suite" && $3 ~ /Z (Baseline suite:|=+ .* passed)/ { print $3 }
+        $2 == "Run full Faker baseline test suite" && $3 ~ /Z Baseline suite: passed/ { baseline=1 }
+        $2 == "Confirm unchanged baseline checkout" && $3 ~ /Z Baseline checkout unchanged$/ { print $3; baseline_clean=1 }
+        END { if (!answer || !clean || (mode == "blueprint" && (!baseline || !baseline_clean))) exit 1 }
     '
