@@ -20,7 +20,7 @@ jobs:
   smoke-test:
     if: inputs.mode != 'readme-draft' || (github.repository == 'Aman95495/faker' && github.actor == github.repository_owner)
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.mode == 'readme-draft' && 12 || (inputs.mode == 'blueprint' && 8 || 4) }}
+    timeout-minutes: ${{ inputs.mode == 'readme-draft' && 14 || (inputs.mode == 'blueprint' && 10 || 4) }}
     concurrency:
       group: ${{ inputs.mode == 'readme-draft' && 'faker-readme-draft' || github.run_id }}
       cancel-in-progress: false
@@ -185,7 +185,7 @@ jobs:
 
       - name: Run seven read-only Goose stages
         if: inputs.mode != 'date-tests' && !github.event.repository.private
-        timeout-minutes: 7
+        timeout-minutes: 9
         env:
           GOOSE_TASK: ${{ inputs.task }}
           GOOGLE_API_KEY: ${{ secrets.GOOSE_GEMINI_FREE_API_KEY }}

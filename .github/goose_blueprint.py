@@ -168,7 +168,22 @@ def verified_handoff(transcript, stage, evidence):
     return result
 
 
-def run_stage(goose, recipe_path, cwd, stage, turns=3, timeout=60):
+def provider_issue(stderr, state_path):
+    log = bytearray(stderr or b"")
+    for path in (state_path / "goose/logs/cli").rglob("*.log*"):
+        if path.is_file():
+            with path.open("rb") as stream:
+                stream.seek(max(0, path.stat().st_size - 32_768))
+                log.extend(stream.read(32_768))
+    if re.search(rb"resource_exhausted|too many requests|\b(?:http|status(?: code)?)\D{0,8}429\b", log, re.I):
+        return "Gemini quota or rate limit"
+    if re.search(rb"\b(?:http|status(?: code)?)\D{0,8}(?:500|502|503|504)\b", log, re.I):
+        return "provider service error"
+    return None
+
+
+def run_stage(goose, recipe_path, cwd, stage, turns=3, timeout=100):
+    state_path = Path(os.environ["RUNNER_TEMP"]) / "goose-stage-logs" / stage.replace(" ", "-")
     run = subprocess.run(
         [
             str(goose),
@@ -183,6 +198,12 @@ def run_stage(goose, recipe_path, cwd, stage, turns=3, timeout=60):
             str(turns),
         ],
         cwd=cwd,
+        env={
+            **os.environ,
+            "XDG_STATE_HOME": str(state_path),
+            "GOOSE_DISABLE_SESSION_NAMING": "true",
+            "GOOSE_DISABLE_KEYRING": "true",
+        },
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -190,9 +211,7 @@ def run_stage(goose, recipe_path, cwd, stage, turns=3, timeout=60):
         check=False,
     )
     if run.returncode:
-        error = run.stderr.lower()
-        quota = "429" in error or "resource_exhausted" in error
-        reason = "Gemini quota or rate limit" if quota else "Goose CLI failed"
+        reason = provider_issue(run.stderr.encode(), state_path) or "Goose CLI failed"
         raise SystemExit(f"{stage}: {reason} (exit {run.returncode}).")
     try:
         transcript = json.loads(run.stdout)
@@ -222,10 +241,14 @@ def main():
         packet_path.write_text(json.dumps(packet), encoding="utf-8")
         recipe_path.write_text(json.dumps(stage_recipe(stage, guidance, packet_path, tool)), encoding="utf-8")
         time.sleep(max(0, next_start - time.monotonic()))
-        next_start = time.monotonic() + 35
+        next_start = time.monotonic() + 40
         print(f"Blueprint starting: {stage}", flush=True)
         try:
             result = verified_handoff(run_stage(goose, recipe_path, packet_path.parent, stage), stage, evidence)
+        except subprocess.TimeoutExpired as exc:
+            state_path = temp / "goose-stage-logs" / stage.replace(" ", "-")
+            reason = provider_issue(exc.stderr, state_path) or "Goose timed out without a provider status"
+            raise SystemExit(f"{stage}: {reason}.") from None
         except ValueError:
             raise SystemExit(f"{stage} did not return a valid JSON handoff.") from None
         handoffs[stage] = result

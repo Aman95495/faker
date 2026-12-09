@@ -11,7 +11,7 @@ import time
 
 from pathlib import Path
 
-from goose_blueprint import run_stage, stage_recipe, verified_handoff
+from goose_blueprint import provider_issue, run_stage, stage_recipe, verified_handoff
 
 REPO = "Aman95495/faker"
 ANCHOR = "Please note that as we keep updating datasets, results are not guaranteed to be\n"
@@ -91,9 +91,9 @@ def generate(temp):
     try:
         run_stage(temp / "goose-bin/goose", recipe_path, edit, "README implementation", turns=4, timeout=110)
     except subprocess.TimeoutExpired as exc:
-        stderr = (exc.stderr or b"").lower()
-        if b"429" in stderr or b"resource_exhausted" in stderr:
-            raise SystemExit("README implementation hit a Gemini quota or rate limit.") from None
+        reason = provider_issue(exc.stderr, temp / "goose-stage-logs/README-implementation")
+        if reason:
+            raise SystemExit(f"README implementation: {reason}.") from None
         if not candidate.is_file():
             raise SystemExit("README implementation timed out before writing an example.") from None
         print(
