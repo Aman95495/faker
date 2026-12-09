@@ -200,9 +200,10 @@ jobs:
 
       - name: Draft and review the README example with Goose
         if: inputs.mode == 'readme-draft' && !github.event.repository.private
-        timeout-minutes: 4
+        timeout-minutes: 5
         env:
           GOOGLE_API_KEY: ${{ secrets.GOOSE_GEMINI_FREE_API_KEY }}
+          GOOSE_MODE: auto
           GOOSE_PROVIDER: google
           GOOSE_MODEL: gemini-3.1-flash-lite
           GOOSE_MAX_TOKENS: '768'

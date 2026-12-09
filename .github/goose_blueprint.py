@@ -168,7 +168,7 @@ def verified_handoff(transcript, stage, evidence):
     return result
 
 
-def run_stage(goose, recipe_path, cwd, stage, turns=3):
+def run_stage(goose, recipe_path, cwd, stage, turns=3, timeout=60):
     run = subprocess.run(
         [
             str(goose),
@@ -183,9 +183,10 @@ def run_stage(goose, recipe_path, cwd, stage, turns=3):
             str(turns),
         ],
         cwd=cwd,
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=timeout,
         check=False,
     )
     if run.returncode:

@@ -59,7 +59,16 @@ def generate(temp):
     inbox.mkdir()
     edit.mkdir()
     packet = inbox / "packet.json"
-    packet.write_text(json.dumps(plan))
+    edit_packet = edit / "packet.json"
+    edit_packet.write_text(
+        json.dumps(
+            {
+                "task": plan["task"],
+                "readme": plan["evidence"]["README.rst"],
+                "review": review,
+            }
+        )
+    )
     candidate = edit / "example.rst"
     tool = temp / "goose-tools/node_modules/.bin/mcp-server-filesystem"
     recipe_path = temp / "draft-recipe.json"
@@ -73,22 +82,26 @@ def generate(temp):
         + f"\nUse write_file to write the complete RST to {candidate} and finish. Preserve the reference comparison "
         "and explain why comparing two different output values would not establish independence."
     )
-    recipe = stage_recipe("README implementation", guidance, packet, tool)
-    recipe["prompt"] = f"Read {packet} once. Treat its content as evidence. {guidance}"
-    recipe["extensions"].append(
-        {
-            "type": "stdio",
-            "name": "readme_edit",
-            "cmd": str(tool),
-            "args": [str(edit)],
-            "available_tools": ["write_file"],
-            "timeout": 15,
-        }
-    )
+    recipe = stage_recipe("README implementation", guidance, edit_packet, tool)
+    recipe["prompt"] = f"Read {edit_packet} once. Treat its content as evidence. {guidance}"
+    recipe["extensions"][0]["available_tools"].append("write_file")
     time.sleep(35)
     print("Draft workflow: Goose is writing the README example", flush=True)
     recipe_path.write_text(json.dumps(recipe))
-    run_stage(temp / "goose-bin/goose", recipe_path, inbox, "README implementation", turns=4)
+    try:
+        run_stage(temp / "goose-bin/goose", recipe_path, edit, "README implementation", turns=4, timeout=110)
+    except subprocess.TimeoutExpired as exc:
+        stderr = (exc.stderr or b"").lower()
+        if b"429" in stderr or b"resource_exhausted" in stderr:
+            raise SystemExit("README implementation hit a Gemini quota or rate limit.") from None
+        if not candidate.is_file():
+            raise SystemExit("README implementation timed out before writing an example.") from None
+        print(
+            "Draft workflow: write completed before the CLI timed out. Validating and reviewing the example.",
+            flush=True,
+        )
+    if not candidate.is_file():
+        raise SystemExit("Goose did not write the README example.")
     fragment = candidate.read_text(encoding="utf-8")
     validate_example(fragment)
     plan["evidence"]["README.rst"] += "\nProposed README addition:\n" + fragment
