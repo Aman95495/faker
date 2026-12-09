@@ -68,11 +68,11 @@ jobs:
           export XDG_DATA_HOME="$RUNNER_TEMP/goose-data"
           cd "$RUNNER_TEMP/goose-evidence"
           "$RUNNER_TEMP/goose-bin/goose" run --recipe "$RUNNER_TEMP/goose-recipe.yaml" \
-            --no-session --quiet --max-turns 3 > "$RUNNER_TEMP/goose-answer.txt"
+            --no-session --output-format json --max-turns 4 > "$RUNNER_TEMP/goose-answer.json"
 
       - name: Verify and print Goose's answer
         run: |
-          python3 - "$RUNNER_TEMP/goose-answer.txt" "$RUNNER_TEMP/goose-evidence/date-tests.txt" <<'PY'
+          python3 - "$RUNNER_TEMP/goose-answer.json" "$RUNNER_TEMP/goose-evidence/date-tests.txt" <<'PY'
           import json
           import re
           import sys
@@ -80,9 +80,19 @@ jobs:
 
           evidence = Path(sys.argv[2]).read_text()
           expected = set(re.findall(r"^HEAD:(tests/[^:]+):\d+:\s+def (test_\w+)\(", evidence, re.M))
-          answer = Path(sys.argv[1]).read_text().strip()
+          transcript = json.loads(Path(sys.argv[1]).read_text())
+          if transcript["metadata"]["status"] != "completed":
+              sys.exit("Goose did not complete its turn.")
+          answers = [
+              "".join(part["text"] for part in message["content"] if part.get("type") == "text")
+              for message in transcript["messages"] if message["role"] == "assistant"
+          ]
+          answer = next((text.strip() for text in reversed(answers) if text.strip()), "")
           answer = re.sub(r"^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$", "", answer)
-          rows = json.loads(answer)
+          try:
+              rows = json.loads(answer)
+          except json.JSONDecodeError:
+              sys.exit("Goose did not return a parseable JSON array in its final assistant message.")
           if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
               sys.exit("Expected a JSON array of test descriptions.")
           paths = [row.get("path") for row in rows]
