@@ -32,6 +32,19 @@ inputs=(--raw-field "ref=$ref" --raw-field "inputs[task]=$task")
 case "$mode" in
     date-tests) ;;
     blueprint) inputs+=(--raw-field 'inputs[mode]=blueprint') ;;
+    readme-draft)
+        if [[ "$repo" != Aman95495/faker || "$(gh api --hostname github.com user --jq .login)" != Aman95495 ]]; then
+            printf 'README draft dispatch is limited to the owner of Aman95495/faker.\n' >&2
+            exit 1
+        fi
+        allowed=$(gh api --hostname github.com "repos/$repo/actions/permissions/workflow" \
+            --jq '.can_approve_pull_request_reviews')
+        if [[ "$allowed" != true ]]; then
+            printf 'Actions cannot open draft PRs. Check the repository Actions permission first.\n' >&2
+            exit 1
+        fi
+        inputs+=(--raw-field 'inputs[mode]=readme-draft')
+        ;;
     *) printf 'Unknown Goose task mode.\n' >&2; exit 1 ;;
 esac
 printf 'Dispatching %s on %s at %s\nQuestion: %s\n' "$workflow" "$repo" "$ref" "$task"
@@ -68,5 +81,14 @@ gh run view "$run_id" --repo "$repo" --log |
         $2 == "Run full Faker baseline test suite" && $3 ~ /Z (Baseline suite:|=+ .* passed)/ { print $3 }
         $2 == "Run full Faker baseline test suite" && $3 ~ /Z Baseline suite: passed/ { baseline=1 }
         $2 == "Confirm unchanged baseline checkout" && $3 ~ /Z Baseline checkout unchanged$/ { print $3; baseline_clean=1 }
-        END { if (!answer || !clean || (mode == "blueprint" && (!baseline || !baseline_clean))) exit 1 }
+        $2 == "Draft and review the README example with Goose" && $3 ~ /Z Draft (workflow|review): / { print $3 }
+        $2 == "Verify README scope and run the full Faker suite" && $3 ~ /Z (Draft (workflow|tests):|=+ .* passed)/ { print $3 }
+        $2 == "Verify README scope and run the full Faker suite" && $3 ~ /Z Draft tests: full Faker suite passed/ { draft_tests=1 }
+        $2 == "Publish the tested README as a draft PR" && $3 ~ /Z Draft PR: https:\/\/github\.com\/Aman95495\/faker\/pull\/[0-9]+$/ {
+            print $3; draft=1
+        }
+        END {
+            if (!answer || !clean || (mode == "blueprint" && (!baseline || !baseline_clean)) ||
+                (mode == "readme-draft" && (!draft_tests || !draft))) exit 1
+        }
     '

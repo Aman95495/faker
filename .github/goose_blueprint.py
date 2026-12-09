@@ -168,6 +168,40 @@ def verified_handoff(transcript, stage, evidence):
     return result
 
 
+def run_stage(goose, recipe_path, cwd, stage, turns=3):
+    run = subprocess.run(
+        [
+            str(goose),
+            "run",
+            "--recipe",
+            str(recipe_path),
+            "--no-session",
+            "--quiet",
+            "--output-format",
+            "json",
+            "--max-turns",
+            str(turns),
+        ],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    if run.returncode:
+        error = run.stderr.lower()
+        quota = "429" in error or "resource_exhausted" in error
+        reason = "Gemini quota or rate limit" if quota else "Goose CLI failed"
+        raise SystemExit(f"{stage}: {reason} (exit {run.returncode}).")
+    try:
+        transcript = json.loads(run.stdout)
+        if transcript["metadata"]["status"] == "completed":
+            return transcript
+    except (KeyError, TypeError, ValueError):
+        pass
+    raise SystemExit(f"{stage} did not return a completed JSON transcript.")
+
+
 def main():
     task = os.environ.pop("GOOSE_TASK")
     if not task.strip() or not task.isprintable() or len(task) > 500:
@@ -189,32 +223,8 @@ def main():
         time.sleep(max(0, next_start - time.monotonic()))
         next_start = time.monotonic() + 35
         print(f"Blueprint starting: {stage}", flush=True)
-        run = subprocess.run(
-            [
-                str(goose),
-                "run",
-                "--recipe",
-                str(recipe_path),
-                "--no-session",
-                "--quiet",
-                "--output-format",
-                "json",
-                "--max-turns",
-                "3",
-            ],
-            cwd=packet_path.parent,
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=False,
-        )
-        if run.returncode:
-            error = run.stderr.lower()
-            quota = "429" in error or "resource_exhausted" in error
-            reason = "Gemini quota or rate limit" if quota else "Goose CLI failed"
-            raise SystemExit(f"{stage}: {reason} (exit {run.returncode}).")
         try:
-            result = verified_handoff(json.loads(run.stdout), stage, evidence)
+            result = verified_handoff(run_stage(goose, recipe_path, packet_path.parent, stage), stage, evidence)
         except ValueError:
             raise SystemExit(f"{stage} did not return a valid JSON handoff.") from None
         handoffs[stage] = result
@@ -223,6 +233,8 @@ def main():
             print(f"Blueprint outcome: needs clarification after {stage}", flush=True)
             return
     print(f"Blueprint outcome: plan review {handoffs['Plan review']['status']}", flush=True)
+    if handoffs["Plan review"]["status"] == "ok":
+        (temp / "blueprint-plan.json").write_text(json.dumps(packet), encoding="utf-8")
 
 
 if __name__ == "__main__":

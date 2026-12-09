@@ -4,22 +4,29 @@ name: Goose cloud runner smoke test
   workflow_dispatch:
     inputs:
       task:
-        description: Public question about Faker's date-related test excerpts
+        description: Public Faker task
         type: string
         default: Identify the date-related test files in the supplied excerpts.
       mode:
-        description: Date test lookup or staged plan with baseline tests
+        description: Date lookup, staged plan, or README-only draft
         type: choice
         default: date-tests
-        options: [date-tests, blueprint]
+        options: [date-tests, blueprint, readme-draft]
 
 permissions:
   contents: read
 
 jobs:
   smoke-test:
+    if: inputs.mode != 'readme-draft' || (github.repository == 'Aman95495/faker' && github.actor == github.repository_owner)
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.mode == 'blueprint' && 8 || 4 }}
+    timeout-minutes: ${{ inputs.mode == 'readme-draft' && 12 || (inputs.mode == 'blueprint' && 8 || 4) }}
+    concurrency:
+      group: ${{ inputs.mode == 'readme-draft' && 'faker-readme-draft' || github.run_id }}
+      cancel-in-progress: false
+    outputs:
+      base: ${{ steps.draft-base.outputs.sha }}
+      artifact: ${{ steps.draft-base.outputs.artifact }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,8 +49,28 @@ jobs:
           npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/goose-tools" \
             @modelcontextprotocol/server-filesystem@2.4.2
 
+      - name: Resolve README draft scope
+        id: draft-base
+        if: inputs.mode == 'readme-draft'
+        env:
+          GOOSE_TASK: ${{ inputs.task }}
+        run: |
+          python3 - <<'PY'
+          import os
+
+          task = os.environ["GOOSE_TASK"]
+          if not task.isprintable() or len(task) > 500 or not all(
+              term in task.lower() for term in ("readme", "seed_instance")
+          ):
+              raise SystemExit("This draft prototype accepts a public README task about seed_instance().")
+          PY
+          base=$(git ls-remote --exit-code origin refs/heads/master | cut -f 1)
+          [[ "$base" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+          echo "artifact=goose-readme-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
       - name: Prepare Goose and read-only evidence
-        if: inputs.mode != 'blueprint'
+        if: inputs.mode == 'date-tests'
         env:
           GOOSE_TASK: ${{ inputs.task }}
         run: |
@@ -93,7 +120,7 @@ jobs:
           "$RUNNER_TEMP/goose-bin/goose" recipe validate "$RUNNER_TEMP/goose-recipe.json"
 
       - name: Ask Goose about Faker date tests
-        if: inputs.mode != 'blueprint'
+        if: inputs.mode == 'date-tests'
         timeout-minutes: 2
         env:
           GOOGLE_API_KEY: ${{ secrets.GOOSE_GEMINI_FREE_API_KEY }}
@@ -109,7 +136,7 @@ jobs:
             --no-session --quiet --output-format json --max-turns 4 > "$RUNNER_TEMP/goose-answer.json"
 
       - name: Verify and print Goose's answer
-        if: inputs.mode != 'blueprint'
+        if: inputs.mode == 'date-tests'
         run: |
           python3 - "$RUNNER_TEMP/goose-answer.json" "$RUNNER_TEMP/goose-evidence/date-tests.txt" <<'PY'
           import json
@@ -157,7 +184,7 @@ jobs:
           PY
 
       - name: Run seven read-only Goose stages
-        if: inputs.mode == 'blueprint' && !github.event.repository.private
+        if: inputs.mode != 'date-tests' && !github.event.repository.private
         timeout-minutes: 7
         env:
           GOOSE_TASK: ${{ inputs.task }}
@@ -170,6 +197,29 @@ jobs:
           export XDG_CONFIG_HOME="$RUNNER_TEMP/goose-config"
           export XDG_DATA_HOME="$RUNNER_TEMP/goose-data"
           python3 -B .github/goose_blueprint.py
+
+      - name: Draft and review the README example with Goose
+        if: inputs.mode == 'readme-draft' && !github.event.repository.private
+        timeout-minutes: 4
+        env:
+          GOOGLE_API_KEY: ${{ secrets.GOOSE_GEMINI_FREE_API_KEY }}
+          GOOSE_PROVIDER: google
+          GOOSE_MODEL: gemini-3.1-flash-lite
+          GOOSE_MAX_TOKENS: '768'
+        run: |
+          test -f "$RUNNER_TEMP/blueprint-plan.json" || { echo 'The plan needs clarification or revision.'; exit 1; }
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/goose-config"
+          export XDG_DATA_HOME="$RUNNER_TEMP/goose-data"
+          python3 -B .github/goose_readme_draft.py generate
+
+      - name: Upload the reviewed README insertion
+        if: inputs.mode == 'readme-draft'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ steps.draft-base.outputs.artifact }}
+          path: ${{ runner.temp }}/verified-example.rst
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Confirm unchanged checkout
         if: always()
@@ -203,3 +253,73 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test -z "$(git status --porcelain --untracked-files=all)"
           echo 'Baseline checkout unchanged'
+
+  test-draft:
+    if: inputs.mode == 'readme-draft'
+    needs: smoke-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    outputs:
+      digest: ${{ steps.test.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.smoke-test.outputs.base }}
+          path: tested-base
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ needs.smoke-test.outputs.artifact }}
+          path: ${{ runner.temp }}/draft-artifact
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Verify README scope and run the full Faker suite
+        id: test
+        run: |
+          readme=README.rst
+          test -z "$(git -C tested-base status --porcelain --untracked-files=all)"
+          PYTHONPATH="$PWD/tested-base" python3 -B .github/goose_readme_draft.py test tested-base
+          test "$(git -C tested-base status --porcelain --untracked-files=all)" = " M $readme"
+          git -C tested-base diff --check
+          digest=$(sha256sum "tested-base/$readme" | cut -d ' ' -f 1)
+          python -m pip install tox
+          cd tested-base
+          tox --workdir "$RUNNER_TEMP/tox" -e py
+          test "$(git status --porcelain --untracked-files=all)" = " M $readme"
+          test "$(sha256sum "$readme" | cut -d ' ' -f 1)" = "$digest"
+          echo "sha256=$digest" >> "$GITHUB_OUTPUT"
+          echo 'Draft tests: full Faker suite passed on the proposed README'
+
+  publish-draft:
+    if: inputs.mode == 'readme-draft' && github.repository == 'Aman95495/faker' && github.actor == github.repository_owner
+    needs: [smoke-test, test-draft]
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.smoke-test.outputs.base }}
+          path: tested-base
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ needs.smoke-test.outputs.artifact }}
+          path: ${{ runner.temp }}/draft-artifact
+      - name: Publish the tested README as a draft PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_BASE: ${{ needs.smoke-test.outputs.base }}
+          TESTED_README_SHA256: ${{ needs.test-draft.outputs.digest }}
+        run: python3 -B .github/goose_readme_draft.py publish tested-base
