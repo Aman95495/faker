@@ -68,7 +68,7 @@ jobs:
           export XDG_DATA_HOME="$RUNNER_TEMP/goose-data"
           cd "$RUNNER_TEMP/goose-evidence"
           "$RUNNER_TEMP/goose-bin/goose" run --recipe "$RUNNER_TEMP/goose-recipe.yaml" \
-            --no-session --output-format json --max-turns 4 > "$RUNNER_TEMP/goose-answer.json"
+            --no-session --quiet --output-format json --max-turns 4 > "$RUNNER_TEMP/goose-answer.json"
 
       - name: Verify and print Goose's answer
         run: |
@@ -80,7 +80,10 @@ jobs:
 
           evidence = Path(sys.argv[2]).read_text()
           expected = set(re.findall(r"^HEAD:(tests/[^:]+):\d+:\s+def (test_\w+)\(", evidence, re.M))
-          transcript = json.loads(Path(sys.argv[1]).read_text())
+          try:
+              transcript = json.loads(Path(sys.argv[1]).read_text())
+          except json.JSONDecodeError:
+              sys.exit("Goose stdout did not contain the expected JSON transcript.")
           if transcript["metadata"]["status"] != "completed":
               sys.exit("Goose did not complete its turn.")
           answers = [
