@@ -422,6 +422,21 @@ the same way. For example:
     print(fake.name())
     # 'Margaret Boehm'
 
+Seeding instances creates independent generators. Advancing the first does
+not affect the state of the second.
+
+.. code:: python
+
+    from faker import Faker
+    first = Faker()
+    second = Faker()
+    reference = Faker()
+    first.seed_instance(12345)
+    second.seed_instance(67890)
+    reference.seed_instance(67890)
+    first.random_int()
+    assert second.random_int() == reference.random_int()
+
 Please note that as we keep updating datasets, results are not guaranteed to be
 consistent across patch versions. If you hardcode results in your test, make sure
 you pinned the version of ``Faker`` down to the patch number.
