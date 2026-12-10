@@ -171,7 +171,6 @@ class Goose:
             env.update(
                 XDG_CONFIG_HOME=str(stage_dir / "config"),
                 XDG_DATA_HOME=str(stage_dir / "data"),
-                XDG_STATE_HOME=str(stage_dir / "state"),
                 GOOSE_PROVIDER="google",
                 GOOSE_MODEL="gemini-3.1-flash-lite",
                 GOOSE_DISABLE_SESSION_NAMING="true",
@@ -181,6 +180,8 @@ class Goose:
                 GOOGLE_API_KEY=self.key,
             )
             for retry in range(2):
+                state = stage_dir / f"state-{retry}"
+                env["XDG_STATE_HOME"] = str(state)
                 time.sleep(max(0, self.next_call - time.monotonic()))
                 self.next_call = time.monotonic() + 40
                 log("stage", f"{stage} started")
@@ -206,18 +207,20 @@ class Goose:
                         check=False,
                     )
                 except subprocess.TimeoutExpired as exc:
-                    raise Refusal(provider_error(exc.stderr, stage_dir / "state") or f"{stage} timed out.") from None
-                problem = provider_error(run.stderr, stage_dir / "state")
+                    raise Refusal(provider_error(exc.stderr, state) or f"{stage} timed out.") from None
+                if run.returncode == 0:
+                    try:
+                        return answer(run.stdout)
+                    except (KeyError, TypeError, ValueError, InvalidAnswer):
+                        pass
+                problem = provider_error(run.stderr, state)
                 if problem and ("quota" in problem or "service" in problem) and not retry:
                     log("stage", f"{stage}: {problem}; one retry in at least 60 seconds")
                     self.next_call = time.monotonic() + 60
                     continue
                 if problem or run.returncode:
                     raise Refusal(problem or f"Goose CLI failed in {stage} (exit {run.returncode}).")
-                try:
-                    return answer(run.stdout)
-                except (KeyError, TypeError, ValueError, InvalidAnswer):
-                    raise InvalidAnswer(f"{stage} returned malformed or incomplete JSON.") from None
+                raise InvalidAnswer(f"{stage} returned malformed or incomplete JSON.")
 
 
 def handoff(result, evidence):
