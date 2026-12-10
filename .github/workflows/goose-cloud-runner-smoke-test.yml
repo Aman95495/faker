@@ -24,6 +24,7 @@ jobs:
       digest: ${{ steps.pipeline.outputs.candidate_sha256 }}
       publish: ${{ steps.pipeline.outputs.publish }}
       tests_failing: ${{ steps.pipeline.outputs.tests_failing }}
+      artifact: ${{ steps.base.outputs.artifact }}
     steps:
       - name: Verify dispatch
         env:
@@ -47,6 +48,7 @@ jobs:
           base=$(git -C project-base rev-parse HEAD)
           [[ "$base" =~ ^[0-9a-f]{40}$ ]]
           echo "sha=$base" >> "$GITHUB_OUTPUT"
+          echo "artifact=goose-candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           echo "Goose check: pinned default-branch base $base"
       - name: Install verified Goose and bounded evidence tool
         run: |
@@ -69,7 +71,7 @@ jobs:
         if: steps.pipeline.outputs.publish == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: goose-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ steps.base.outputs.artifact }}
           path: ${{ runner.temp }}/goose-candidate.json
           if-no-files-found: error
           retention-days: 1
@@ -97,7 +99,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: goose-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ needs.work.outputs.artifact }}
           path: ${{ runner.temp }}/goose-artifact
       - name: Validate candidate bytes and publish without executing them
         env:
