@@ -33,7 +33,9 @@ status=0
 gh run watch "$run" --repo "$repo" --compact --exit-status || status=$?
 for attempt in 1 2 3 4 5; do
   if logs=$(gh run view "$run" --repo "$repo" --log); then
-    printf '%s\n' "$logs" | awk 'match($0, /Goose (stage|attempt|check|outcome|draft|error):/) { print substr($0, RSTART) }'
+    printf '%s\n' "$logs" | awk '
+      match($0, /Z Goose (stage|attempt|check|outcome|draft|error):/) { print substr($0, RSTART + 2) }
+    '
     exit "$status"
   fi
   sleep 4

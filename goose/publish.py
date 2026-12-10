@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 from pathlib import Path
+from urllib.parse import quote
 
 HERE = Path(__file__).resolve().parent
 MAX_FILE = 256_000
@@ -224,14 +225,12 @@ def publish(tree, data, failed):
     if default.startswith("goose/run-"):
         raise Refusal("The bot branch namespace cannot be the default branch.")
     owner = repository.split("/")[0]
-    from urllib.parse import quote
-
     head_filter = quote(f"{owner}:{branch}", safe="")
     existing = api(f"{root}/pulls?state=all&head={head_filter}&per_page=2")
     if existing:
         if len(existing) != 1 or existing[0]["head"]["ref"] != branch:
             raise Refusal("Unexpected pull requests for this run branch.")
-        print(f"Goose draft: {existing[0]['html_url']} (already published, state: {existing[0]['state']})")
+        print(f"Goose draft: {existing[0]['html_url']} (earlier candidate retained, state: {existing[0]['state']})")
         return
 
     def current_base():
@@ -251,6 +250,20 @@ def publish(tree, data, failed):
     target = api(f"{root}/git/trees", "POST", {"base_tree": parent["tree"]["sha"], "tree": entries})["sha"]
     if target == parent["tree"]["sha"]:
         raise Refusal("The candidate tree is empty.")
+    target_tree = api(f"{root}/git/trees/{target}?recursive=1")
+    if target_tree["truncated"]:
+        raise Refusal("GitHub did not return a complete candidate tree for verification.")
+    actual = {entry["path"]: (entry["mode"], entry["sha"]) for entry in target_tree["tree"] if entry["type"] != "tree"}
+    expected = tree.entries.copy()
+    for path, value in data["files"].items():
+        if value is None:
+            del expected[path]
+        else:
+            content = value.encode()
+            blob = hashlib.sha1(f"blob {len(content)}\0".encode() + content).hexdigest()
+            expected[path] = ("100644", blob)
+    if expected != actual:
+        raise Refusal("GitHub's candidate tree differs from the tested bytes.")
     refs = api(f"{root}/git/matching-refs/heads/{branch}")
     previous = next((item["object"]["sha"] for item in refs if item["ref"] == f"refs/heads/{branch}"), None)
     if previous:
