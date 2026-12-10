@@ -121,6 +121,8 @@ class BaseTree:
     def __init__(self, repo):
         self.repo = repo
         self.sha = git(repo, "rev-parse", "HEAD").decode().strip()
+        if not SHA.fullmatch(self.sha):
+            raise Refusal("Expected a GitHub-compatible SHA-1 base commit.")
         self.entries = {}
         listing = git(repo, "ls-tree", "-rz", "--full-tree", self.sha)
         for entry in listing.split(b"\0")[:-1]:
