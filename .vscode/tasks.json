@@ -2,6 +2,15 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "Draft a Faker README example with Goose",
+      "type": "process",
+      "command": "bash",
+      "args": ["${workspaceFolder}/.vscode/run-goose.sh", "${input:gooseReadmeDraftTask}", "readme-draft"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+      "problemMatcher": []
+    },
+    {
       "label": "Ask Goose about Faker date tests",
       "type": "process",
       "command": "bash",
@@ -21,6 +30,12 @@
     }
   ],
   "inputs": [
+    {
+      "id": "gooseReadmeDraftTask",
+      "type": "promptString",
+      "description": "Public Faker README task about seed_instance() (sent to Gemini)",
+      "default": "Add a short README example showing how seed_instance() keeps two Faker instances independent. Verify that advancing one instance leaves the other aligned with an untouched reference sequence."
+    },
     {
       "id": "gooseDateQuestion",
       "type": "promptString",
