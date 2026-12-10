@@ -1,0 +1,1 @@
+Implement the approved plan with small exact text substitutions. Copy the old text verbatim from the supplied file evidence, without line numbers. Return only the necessary file edits. Keep existing tests and checks meaningful. Report needs_clarification or no_change when appropriate.

@@ -1,0 +1,314 @@
+"""Validate data artifacts and publish a draft from a tested base tree."""
+
+import fnmatch
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+MAX_FILE = 256_000
+MAX_FILES = 6
+SHA = re.compile(r"[0-9a-f]{40}")
+PATH = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+/-]{0,239}")
+SECRET = re.compile(
+    r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|(?:gh[pousr]_[A-Za-z0-9]{30,}"
+    r"|github_pat_[A-Za-z0-9_]{30,}|AIza[A-Za-z0-9_-]{35}|AKIA[A-Z0-9]{16})"
+)
+PROTECTED = {
+    "goose",
+    "scripts",
+    "tools",
+    "bin",
+    "ci",
+    "node_modules",
+    "gitmodules",
+    "makefile",
+    "dockerfile",
+    "jenkinsfile",
+    "codeowners",
+    "security.md",
+    "manifest.in",
+    "pyproject.toml",
+    "tox.ini",
+    "setup.py",
+    "setup.cfg",
+    "conftest.py",
+    "package.json",
+    "package-lock.json",
+    "cargo.toml",
+    "cargo.lock",
+    "go.mod",
+    "go.sum",
+    "gemfile",
+    "gemfile.lock",
+    "composer.json",
+    "composer.lock",
+    "pytest.ini",
+}
+
+
+class Refusal(Exception):
+    """A candidate or configuration violates a trusted runner constraint."""
+
+
+def git(repo, *args):
+    return subprocess.check_output(["git", "-C", str(repo), *args])
+
+
+def allowed_path(path):
+    if not isinstance(path, str) or not PATH.fullmatch(path):
+        return False
+    parts = path.lower().split("/")
+    return all(
+        part
+        and part[0] != "."
+        and part not in PROTECTED
+        and not part.startswith(("requirements", "dockerfile", "secret", "credential"))
+        and not part.endswith((".pem", ".key", ".p12", ".pfx", ".lock", ".sh", ".ps1", ".bat", ".cmd"))
+        for part in parts
+    )
+
+
+def matches(path, patterns):
+    return any(
+        fnmatch.fnmatchcase(path, pattern) or fnmatch.fnmatchcase(path, pattern.replace("**/", ""))
+        for pattern in patterns
+    )
+
+
+def config():
+    try:
+        value = json.loads((HERE / "project.yml").read_text(encoding="utf-8"))
+        if value.keys() != {"context", "search", "edit", "image", "setup", "focused", "full"}:
+            raise ValueError
+        for key in ("context", "search", "edit"):
+            if not isinstance(value[key], list) or not 1 <= len(value[key]) <= 30:
+                raise ValueError
+            for path in value[key]:
+                if not isinstance(path, str) or not re.fullmatch(r"[a-zA-Z0-9_.+/*?\[\]-]{1,240}", path):
+                    raise ValueError
+                parts = path.split("/")
+                if any(not part or part.startswith(".") for part in parts):
+                    raise ValueError
+                if key == "edit" and not allowed_path(re.sub(r"[?*\[\]]", "x", path)):
+                    raise ValueError
+                if key == "context" and any(symbol in path for symbol in "*?["):
+                    raise ValueError
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._/:-]*(?:@sha256:[0-9a-f]{64})?", value["image"]):
+            raise ValueError
+        for key in ("setup", "focused", "full"):
+            if not isinstance(value[key], list) or not (int(key != "setup") <= len(value[key]) <= 8):
+                raise ValueError
+            for command in value[key]:
+                if not isinstance(command, list) or not 1 <= len(command) <= 30:
+                    raise ValueError
+                if any(not isinstance(arg, str) or not arg.isprintable() or len(arg) > 300 for arg in command):
+                    raise ValueError
+                if not command[0] or command[0].startswith("-"):
+                    raise ValueError
+    except (AttributeError, OSError, TypeError, ValueError) as exc:
+        raise Refusal("Invalid goose/project.yml. See the configuration schema in goose/README.md.") from exc
+    return value
+
+
+class BaseTree:
+    def __init__(self, repo):
+        self.repo = repo
+        self.sha = git(repo, "rev-parse", "HEAD").decode().strip()
+        self.entries = {}
+        listing = git(repo, "ls-tree", "-rz", "--full-tree", self.sha)
+        for entry in listing.split(b"\0")[:-1]:
+            metadata, path = entry.split(b"\t", 1)
+            mode, _, oid = metadata.decode().split()
+            self.entries[path.decode()] = (mode, oid)
+
+    def text(self, path):
+        entry = self.entries.get(path)
+        if entry is None:
+            return None
+        mode, oid = entry
+        if mode != "100644" or int(git(self.repo, "cat-file", "-s", oid)) > MAX_FILE:
+            raise Refusal(f"Path is not a supported regular text file: {path}")
+        data = git(self.repo, "cat-file", "blob", oid)
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise Refusal(f"Path is not valid UTF-8: {path}") from exc
+        if "\0" in text:
+            raise Refusal(f"Path is binary: {path}")
+        return text
+
+    def validate(self, candidate, settings):
+        if not isinstance(candidate, dict) or not 1 <= len(candidate) <= MAX_FILES:
+            raise Refusal("Candidate must change between one and six files.")
+        for path, content in candidate.items():
+            if not allowed_path(path) or not matches(path, settings["edit"]):
+                raise Refusal("Candidate includes a protected or out-of-scope path.")
+            parts = path.split("/")
+            if any(
+                "/".join(parts[:i]) in self.entries or "/".join(parts[:i]) in candidate for i in range(1, len(parts))
+            ) or any(existing.startswith(path + "/") for existing in self.entries):
+                raise Refusal("Candidate conflicts with a tracked path.")
+            if content is not None and (
+                not isinstance(content, str)
+                or len(content.encode()) > MAX_FILE
+                or any(ord(char) < 32 and char not in "\t\n\r" for char in content)
+                or SECRET.search(content)
+            ):
+                raise Refusal("Candidate includes unsupported text or apparent credentials.")
+            if self.text(path) == content:
+                raise Refusal("Candidate includes a no-op.")
+
+
+def api(path, method="GET", data=None):
+    command = ["gh", "api", "--hostname", "github.com", "--method", method, path]
+    if data is not None:
+        command += ["--input", "-"]
+    process = subprocess.run(
+        command, input=json.dumps(data) if data is not None else None, capture_output=True, text=True
+    )
+    if process.returncode:
+        raise Refusal(f"GitHub {method} request failed for {path} (exit {process.returncode}).")
+    return json.loads(process.stdout)
+
+
+def result_manifest(data, tree, settings):
+    if not isinstance(data, dict) or data.keys() != {"base", "files", "outcome", "history"}:
+        raise Refusal("Invalid candidate artifact.")
+    if data["base"] != tree.sha or data["outcome"] not in ("passed", "tests_failing"):
+        raise Refusal("Candidate result or tested base mismatch.")
+    tree.validate(data["files"], settings)
+    names = {f"{key} {i}" for key in ("focused", "full") for i in range(1, len(settings[key]) + 1)}
+    history = data["history"]
+    if not isinstance(history, list) or not 1 <= len(history) <= 3:
+        raise Refusal("Invalid attempt history.")
+    for number, entry in enumerate(history, 1):
+        if not isinstance(entry, dict) or entry.keys() != {"attempt", "review", "checks"}:
+            raise Refusal("Invalid attempt record.")
+        if entry["attempt"] != number or entry["review"] not in ("ok", "revise", "invalid"):
+            raise Refusal("Invalid attempt status.")
+        checks = entry["checks"]
+        if (
+            not isinstance(checks, dict)
+            or not checks.keys() <= names
+            or any(status not in ("passed", "failed") for status in checks.values())
+        ):
+            raise Refusal("Invalid check history.")
+        if entry["review"] != "invalid" and checks.keys() != names:
+            raise Refusal("An attempt is missing project checks.")
+    final = history[-1]
+    failed = [name for name, result in final["checks"].items() if result == "failed"]
+    if final["review"] != "ok" or bool(failed) != (data["outcome"] == "tests_failing"):
+        raise Refusal("Final candidate was not reviewed and tested for its reported outcome.")
+    if failed and len(history) != 3:
+        raise Refusal("Failing candidates require all three attempts.")
+    return failed
+
+
+def publish(tree, data, failed):
+    repository = os.environ["GITHUB_REPOSITORY"]
+    run = os.environ["GITHUB_RUN_ID"]
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository) or not run.isdecimal():
+        raise Refusal("Invalid GitHub run identity.")
+    root = f"repos/{repository}"
+    repo = api(root)
+    if repo["private"] or repo["full_name"].lower() != repository.lower():
+        raise Refusal("Publishing is restricted to the dispatched public repository.")
+    default = repo["default_branch"]
+    branch = f"goose/run-{run}"
+    if default.startswith("goose/run-"):
+        raise Refusal("The bot branch namespace cannot be the default branch.")
+    owner = repository.split("/")[0]
+    from urllib.parse import quote
+
+    head_filter = quote(f"{owner}:{branch}", safe="")
+    existing = api(f"{root}/pulls?state=all&head={head_filter}&per_page=2")
+    if existing:
+        if len(existing) != 1 or existing[0]["head"]["ref"] != branch:
+            raise Refusal("Unexpected pull requests for this run branch.")
+        print(f"Goose draft: {existing[0]['html_url']} (already published, state: {existing[0]['state']})")
+        return
+
+    def current_base():
+        return api(f"{root}/git/ref/heads/{quote(default, safe='/')}")["object"]["sha"]
+
+    if current_base() != tree.sha:
+        raise Refusal("The default branch moved. Dispatch a new run to test its current base.")
+    parent = api(f"{root}/git/commits/{tree.sha}")
+    entries = [
+        (
+            {"path": path, "mode": "100644", "type": "blob", "sha": None}
+            if value is None
+            else {"path": path, "mode": "100644", "type": "blob", "content": value}
+        )
+        for path, value in sorted(data["files"].items())
+    ]
+    target = api(f"{root}/git/trees", "POST", {"base_tree": parent["tree"]["sha"], "tree": entries})["sha"]
+    if target == parent["tree"]["sha"]:
+        raise Refusal("The candidate tree is empty.")
+    refs = api(f"{root}/git/matching-refs/heads/{branch}")
+    previous = next((item["object"]["sha"] for item in refs if item["ref"] == f"refs/heads/{branch}"), None)
+    if previous:
+        commit = api(f"{root}/git/commits/{previous}")
+        if commit["tree"]["sha"] != target or [item["sha"] for item in commit["parents"]] != [tree.sha]:
+            raise Refusal("The existing run branch does not contain this tested candidate.")
+    elif current_base() == tree.sha:
+        commit = api(
+            f"{root}/git/commits",
+            "POST",
+            {"message": f"Goose maintenance task (run {run})", "tree": target, "parents": [tree.sha]},
+        )
+        api(f"{root}/git/refs", "POST", {"ref": f"refs/heads/{branch}", "sha": commit["sha"]})
+    if current_base() != tree.sha:
+        raise Refusal("The default branch moved before PR creation. Dispatch a new run.")
+    run_link = f"https://github.com/{repository}/actions/runs/{run}"
+    history = [
+        f"- Attempt {record['attempt']}: review {record['review']}. "
+        + ", ".join(f"{name} {result}" for name, result in record["checks"].items())
+        for record in data["history"]
+    ]
+    summary = f"Failing checks: {', '.join(failed)}." if failed else "All configured project checks passed."
+    title = f"{'Tests failing' if failed else 'Goose maintenance'}: run {run}"
+    body = "\n".join(
+        [
+            summary,
+            "",
+            f"Tested base: `{tree.sha}`.",
+            f"[Task and run logs]({run_link})",
+            "",
+            *history,
+            "",
+            "Review the generated change before merging.",
+        ]
+    )
+    pr = api(f"{root}/pulls", "POST", {"head": branch, "base": default, "title": title, "body": body, "draft": True})
+    if not pr["draft"] or pr["base"]["repo"]["full_name"].lower() != repository.lower():
+        raise Refusal("GitHub did not confirm the expected draft and base.")
+    print(f"Goose draft: {pr['html_url']}")
+    if pr["base"]["sha"] != tree.sha:
+        raise Refusal("The base moved during PR creation. The draft records the exact older tested SHA.")
+
+
+def main():
+    base, artifact, expected = sys.argv[1:]
+    if Path(artifact).stat().st_size > MAX_FILE * (MAX_FILES + 4):
+        raise Refusal("Candidate artifact exceeds its size limit.")
+    payload = Path(artifact).read_bytes()
+    if hashlib.sha256(payload).hexdigest() != expected:
+        raise Refusal("Candidate digest differs from the tested artifact.")
+    tree = BaseTree(base)
+    data = json.loads(payload)
+    failed = result_manifest(data, tree, config())
+    publish(tree, data, failed)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (Refusal, OSError, ValueError, subprocess.CalledProcessError) as error:
+        raise SystemExit(f"Goose error: {error}") from None
