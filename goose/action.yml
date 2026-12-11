@@ -1,0 +1,9 @@
+name: Goose progress relay
+description: Run a trusted Goose job and upload redacted progress events incrementally
+inputs:
+  phase:
+    description: work or publish
+    required: true
+runs:
+  using: node24
+  main: relay.mjs

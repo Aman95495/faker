@@ -1,0 +1,313 @@
+"""Serve one capability-protected, loopback dashboard for a single GitHub run."""
+
+import html
+import io
+import json
+import re
+import secrets
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import zipfile
+
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.request import urlopen
+
+from progress import SECRET, STAGES, STATUS, safe_text
+
+HERE = Path(__file__).resolve().parent
+REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+BATCH = re.compile(r"goose-progress-([1-9]\d*)-(work|publish)-([1-9]\d*)")
+LIMIT = 512 * 1024
+LOCAL_URL = re.compile(r"http://127\.0\.0\.1:[0-9]+/[A-Za-z0-9_-]+/")
+
+
+def gh(endpoint, *args):
+    process = subprocess.run(
+        ["gh", "api", "--hostname", "github.com", endpoint, *args],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        timeout=12,
+        check=True,
+    )
+    return process.stdout
+
+
+def records(payload):
+    with zipfile.ZipFile(io.BytesIO(payload)) as archive:
+        entries = archive.infolist()
+        if len(entries) != 1 or entries[0].filename != "events.ndjson" or entries[0].file_size > LIMIT:
+            raise ValueError("Invalid dashboard artifact")
+        data = archive.read(entries[0])
+    for line in data.splitlines():
+        entry = json.loads(line)
+        if (
+            not isinstance(entry, dict)
+            or entry.get("stage") not in dict(STAGES)
+            or entry.get("status") not in STATUS
+            or type(entry.get("time")) is not int
+            or not isinstance(entry.get("details"), list)
+            or len(entry["details"]) > 4
+        ):
+            raise ValueError("Invalid dashboard event")
+        entry["message"] = safe_text(entry.get("message", ""), 400)
+        entry["details"] = [
+            {"title": safe_text(field["title"], 100), "text": safe_text(field["text"], 18000)}
+            for field in entry["details"]
+            if isinstance(field, dict) and field.keys() == {"title", "text"}
+        ]
+        yield entry
+
+
+class Watcher:
+    def __init__(self, repo, run, task):
+        self.repo = repo
+        self.run = run
+        self.task = safe_text(task, 500)
+        self.root = f"repos/{repo}/actions/runs/{run}"
+        self.state = {
+            "status": "queued",
+            "conclusion": "",
+            "jobs": [],
+            "draft": None,
+            "events": [],
+            "notice": "Waiting for the first cloud progress batch.",
+        }
+        self.fetched = set()
+        self.seen = set()
+        self.attempt = 0
+        self.lock = threading.Lock()
+        self.finished = None
+
+    def poll(self):
+        run = json.loads(gh(self.root))
+        attempt = run["run_attempt"]
+        root = f"repos/{self.repo}/actions/runs/{self.run}/attempts/{attempt}"
+        jobs = json.loads(gh(f"{root}/jobs?per_page=30"))["jobs"]
+        with self.lock:
+            if attempt != self.attempt:
+                self.attempt = attempt
+                self.state["events"] = []
+                self.state["draft"] = None
+                self.fetched.clear()
+                self.seen.clear()
+            self.state["status"] = run["status"]
+            self.state["conclusion"] = run.get("conclusion") or ""
+            self.state["jobs"] = [
+                {
+                    "name": safe_text(job["name"], 100),
+                    "status": job["status"],
+                    "conclusion": job["conclusion"],
+                    "url": f"https://github.com/{self.repo}/actions/runs/{self.run}/job/{int(job['id'])}",
+                }
+                for job in jobs
+            ]
+        artifact_pages = gh(f"{self.root}/artifacts?per_page=100", "--paginate", "--slurp")
+        batches = []
+        for page in json.loads(artifact_pages):
+            for artifact in page["artifacts"]:
+                batch = BATCH.fullmatch(artifact["name"])
+                if (
+                    batch
+                    and int(batch[1]) == attempt
+                    and artifact["id"] not in self.fetched
+                    and not artifact.get("expired")
+                    and 0 < artifact["size_in_bytes"] <= LIMIT
+                ):
+                    batches.append((0 if batch[2] == "work" else 1, int(batch[3]), artifact["id"]))
+        for _, _, identifier in sorted(batches)[:20]:
+            try:
+                payload = gh(f"repos/{self.repo}/actions/artifacts/{identifier}/zip")
+                if len(payload) > LIMIT:
+                    raise ValueError("Oversized artifact")
+                entries = list(records(payload))
+            except (ValueError, TypeError, KeyError, zipfile.BadZipFile):
+                self.fetched.add(identifier)
+                continue
+            with self.lock:
+                for entry in entries:
+                    identity = json.dumps(entry, sort_keys=True)
+                    if identity not in self.seen:
+                        self.seen.add(identity)
+                        self.state["events"].append(entry)
+                self.state["events"].sort(key=lambda entry: entry["time"])
+                self.state["events"] = self.state["events"][-400:]
+                self.fetched.add(identifier)
+        with self.lock:
+            self.state["notice"] = ""
+            if not self.state["events"]:
+                self.state["notice"] = (
+                    "The run finished before any stage progress was published. See the GitHub job for details."
+                    if run["status"] == "completed"
+                    else "Redacted progress has not reached the dashboard yet."
+                )
+        if run["status"] == "completed":
+            if self.finished is None:
+                self.finished = time.monotonic()
+            self.final_draft()
+        else:
+            self.finished = None
+
+    def final_draft(self):
+        current = json.loads(
+            gh(f"repos/{self.repo}/pulls?state=all&per_page=10&head={self.repo.split('/')[0]}:goose/run-{self.run}")
+        )
+        for draft in current:
+            if draft.get("head", {}).get("ref") == f"goose/run-{self.run}" and draft.get("draft") is True:
+                with self.lock:
+                    self.state["draft"] = f"https://github.com/{self.repo}/pull/{int(draft['number'])}"
+                break
+
+    def snapshot(self):
+        with self.lock:
+            return json.dumps(
+                {**self.state, "task": self.task, "run_url": f"https://github.com/{self.repo}/actions/runs/{self.run}"}
+            ).encode()
+
+    def watch(self):
+        while self.finished is None or time.monotonic() < self.finished + 35:
+            try:
+                self.poll()
+            except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+                with self.lock:
+                    self.state["notice"] = "GitHub progress is temporarily unavailable. Retrying."
+            time.sleep(6)
+
+
+def page():
+    rows = "".join(
+        f'<li><button type="button" aria-expanded="false" aria-controls="detail-{stage}" data-stage="{stage}" disabled>'
+        f'<span class="mark" aria-hidden="true"></span><span class="stage-name">{html.escape(label)}</span>'
+        f'<span class="stage-status">Upcoming</span></button><div class="detail" id="detail-{stage}" hidden></div></li>'
+        for stage, label in STAGES
+    )
+    return (HERE / "dashboard.html").read_text(encoding="utf-8").replace("<!-- stages -->", rows).encode()
+
+
+def serve(repo, run, task, handshake):
+    viewer = Watcher(repo, run, task)
+    token = secrets.token_urlsafe(24)
+    prefix = f"/{token}/"
+    resources = {
+        prefix: ("text/html; charset=utf-8", page()),
+        prefix + "app.js": ("text/javascript; charset=utf-8", (HERE / "dashboard.js").read_bytes()),
+    }
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
+                self.send_error(404)
+                return
+            if self.path == prefix + "events":
+                kind, payload = "application/json; charset=utf-8", viewer.snapshot()
+            elif self.path in resources:
+                kind, payload = resources[self.path]
+            else:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; "
+                "frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+            )
+            self.end_headers()
+            self.wfile.write(payload)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        Path(handshake).write_text(f"http://127.0.0.1:{server.server_port}{prefix}", encoding="ascii")
+        threading.Thread(target=viewer.watch, daemon=True).start()
+        server.timeout = 1
+        started = time.monotonic()
+        while time.monotonic() < (viewer.finished + 1800 if viewer.finished is not None else started + 7200):
+            server.handle_request()
+
+
+def start(repo, run, task):
+    with tempfile.TemporaryDirectory(prefix="goose-dashboard-") as directory:
+        handshake = Path(directory) / "url"
+        process = subprocess.Popen(
+            [sys.executable, "-B", str(Path(__file__).resolve()), "serve", repo, run, task, str(handshake)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        for _ in range(50):
+            if handshake.exists():
+                url = handshake.read_text(encoding="ascii")
+                if LOCAL_URL.fullmatch(url):
+                    print(url)
+                    return
+            if process.poll() is not None:
+                break
+            time.sleep(0.1)
+        raise SystemExit("Could not start the local Goose dashboard.")
+
+
+def follow(url):
+    if not LOCAL_URL.fullmatch(url):
+        return 2
+    labels = dict(STAGES)
+    seen = set()
+    last_job = None
+    done = None
+    errors = 0
+    while True:
+        try:
+            with urlopen(url + "events", timeout=4) as response:
+                data = json.load(response)
+        except (OSError, ValueError):
+            errors += 1
+            if errors == 5:
+                return 2
+            time.sleep(2)
+            continue
+        errors = 0
+        if not data["events"] and data["status"] != last_job:
+            last_job = data["status"]
+            print(f"Goose run: {last_job.replace('_', ' ')}", flush=True)
+        for event in data["events"]:
+            key = (event["stage"], event["status"], event["message"], event["time"])
+            if key not in seen:
+                seen.add(key)
+                label = labels[event["stage"]]
+                print(f"Goose stage: {label} · {event['status']} · {event['message']}", flush=True)
+        if data["status"] == "completed":
+            if done is None:
+                done = time.monotonic()
+            if data["draft"] or time.monotonic() > done + 15:
+                if data["draft"]:
+                    print(f"Goose draft: {data['draft']}", flush=True)
+                print(f"Goose outcome: {data['conclusion']}", flush=True)
+                return 0 if data["conclusion"] == "success" else 1
+        time.sleep(3)
+
+
+if __name__ == "__main__":
+    verb = sys.argv[1]
+    if verb == "validate":
+        argument = sys.argv[2]
+        if not argument.strip() or len(argument) > 500 or not argument.isprintable() or SECRET.search(argument):
+            raise SystemExit("Enter a public single-line maintenance task of up to 500 characters without credentials.")
+    elif verb == "follow":
+        raise SystemExit(follow(sys.argv[2]))
+    else:
+        repo, run, task = sys.argv[2:5]
+        if not REPO.fullmatch(repo) or not re.fullmatch(r"[1-9][0-9]*", run):
+            raise SystemExit("Invalid dashboard run.")
+        if verb == "start":
+            start(repo, run, task)
+        elif verb == "serve":
+            serve(repo, run, task, sys.argv[5])

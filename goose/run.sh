@@ -3,6 +3,7 @@ set -euo pipefail
 
 [[ $# == 1 && -n $1 ]] || { echo 'Usage: bash goose/run.sh "your public maintenance task"' >&2; exit 2; }
 cd "$(git rev-parse --show-toplevel)"
+python3 -B goose/dashboard.py validate "$1"
 remote=$(git remote get-url origin)
 case "$remote" in
   https://github.com/*) repo=${remote#https://github.com/} ;;
@@ -29,6 +30,19 @@ run=$(gh api --hostname github.com --method POST "repos/$repo/actions/workflows/
   --jq '.workflow_run_id')
 [[ $run =~ ^[0-9]+$ ]] || { echo 'GitHub did not return a run ID. Check Actions before retrying.' >&2; exit 1; }
 echo "Run: https://github.com/$repo/actions/runs/$run"
+if dashboard=$(python3 -B goose/dashboard.py start "$repo" "$run" "$1"); then
+  echo "Dashboard: $dashboard"
+  follow_status=0
+  python3 -B goose/dashboard.py follow "$dashboard" || follow_status=$?
+  [[ $follow_status == 2 ]] || exit "$follow_status"
+  echo 'Local progress is temporarily unavailable. Watching GitHub Actions directly.' >&2
+else
+  echo 'The local dashboard could not start. Terminal monitoring continues.' >&2
+fi
+for attempt in 1 2 3 4 5; do
+  gh run view "$run" --repo "$repo" --json status >/dev/null 2>&1 && break
+  sleep 2
+done
 status=0
 gh run watch "$run" --repo "$repo" --compact --exit-status || status=$?
 for attempt in 1 2 3 4 5; do
