@@ -35,13 +35,13 @@ def load_flow(path=GOOSE / "flow.yml"):
             raise ValueError("plan must list 1 to 12 stages")
         reserved = {stage for stage, _ in FIXED_STAGES} | {"repair"}
         for stage in plan:
-            if not isinstance(stage, dict) or not {"id", "label"} <= stage.keys() <= {"id", "label", "group"}:
-                raise ValueError("each plan stage needs id and label, and may have group")
+            if not isinstance(stage, dict) or not {"id", "label"} <= stage.keys() <= {"id", "label", "group", "about"}:
+                raise ValueError("each plan stage needs id and label, and may have group and about")
             if not isinstance(stage["id"], str) or not STAGE_ID.fullmatch(stage["id"]) or stage["id"] in reserved:
                 raise ValueError(f"invalid or reserved stage id {stage['id']!r}")
-            for key in ("label", "group"):
-                if key in stage and (not isinstance(stage[key], str) or not 0 < len(stage[key]) <= 40):
-                    raise ValueError(f"{stage['id']}: {key} must be 1 to 40 characters")
+            for key, limit in (("label", 40), ("group", 40), ("about", 200)):
+                if key in stage and (not isinstance(stage[key], str) or not 0 < len(stage[key]) <= limit):
+                    raise ValueError(f"{stage['id']}: {key} must be 1 to {limit} characters")
             if not (GOOSE / "prompts" / f"{stage['id']}.md").is_file():
                 raise ValueError(f"missing prompt goose/prompts/{stage['id']}.md")
         ids = [stage["id"] for stage in plan]

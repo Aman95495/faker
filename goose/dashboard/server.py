@@ -1,8 +1,6 @@
 """Serve one capability-protected, loopback dashboard for a single GitHub run."""
 
-import html
 import io
-import itertools
 import json
 import re
 import secrets
@@ -77,6 +75,7 @@ class Watcher:
             "draft": None,
             "events": [],
             "notice": "Waiting for the first cloud progress batch.",
+            "started": "",
         }
         self.fetched = set()
         self.seen = set()
@@ -97,6 +96,7 @@ class Watcher:
                 self.fetched.clear()
                 self.seen.clear()
             self.state["status"] = run["status"]
+            self.state["started"] = run.get("run_started_at") or run.get("created_at") or ""
             self.state["conclusion"] = run.get("conclusion") or ""
             self.state["jobs"] = [
                 {
@@ -179,52 +179,69 @@ class Watcher:
             time.sleep(6)
 
 
+FIXED_ABOUT = {
+    "edit": (
+        "agent",
+        "build",
+        "An agent works in a sandboxed copy of the repository with editor tools: it reads code, writes a failing "
+        "test, fixes the cause and runs tests until they pass. No shell, no network.",
+    ),
+    "change-review": (
+        "model",
+        "prove",
+        "An independent model reviews the actual diff against the task and plan. It never sees the agent's reasoning.",
+    ),
+    "verification": (
+        "runner",
+        "prove",
+        "The runner itself runs every configured test and lint check on a clean copy, in an isolated container.",
+    ),
+    "repair": (
+        "agent",
+        "repair",
+        "Review or checks failed, so the agent gets the exact failures and fixes the root cause in the same workspace.",
+    ),
+    "publish": (
+        "runner",
+        "ship",
+        "A separate job re-verifies the tested files byte for byte and opens a draft pull request for a person "
+        "to review.",
+    ),
+}
+
+
+def manifest():
+    """Stage facts the page needs to explain itself: kind (who acts), zone (map colour) and one plain sentence."""
+    stages = []
+    plan = {stage["id"]: stage for stage in FLOW["plan"]}
+    for stage, label in STAGES:
+        if stage in plan:
+            kind, zone = "model", "plan"
+            about = plan[stage].get(
+                "about", "A planning step: the model reads the evidence and returns a checked handoff."
+            )
+        else:
+            key = "repair" if stage.startswith("repair") else stage.rsplit("-", 1)[0] if stage[-1].isdigit() else stage
+            kind, zone, about = FIXED_ABOUT[key]
+            if stage[-1].isdigit():
+                zone = "repair"
+                about = (
+                    about
+                    if key == "repair"
+                    else about.replace("The runner", "After a repair, the runner").replace(
+                        "An independent", "After a repair, an independent"
+                    )
+                )
+        stages.append({"id": stage, "label": label, "kind": kind, "zone": zone, "about": about})
+    return stages
+
+
 def page():
-    nodes = {
-        stage: (
-            f'<div class="node"><span class="edge" aria-hidden="true"></span>'
-            f'<button type="button" aria-expanded="false" aria-controls="detail-{stage}" data-stage="{stage}" disabled>'
-            f'<span class="mark" aria-hidden="true">·</span><span>{html.escape(label)}</span>'
-            f'<span class="stage-status">Upcoming</span></button></div>'
-        )
-        for stage, label in STAGES
-    }
-    # Consecutive plan stages that share a flow.yml group are boxed together.
-    graph = ""
-    for group, members in itertools.groupby(FLOW["plan"], key=lambda stage: stage.get("group")):
-        inner = "".join(nodes[stage["id"]] for stage in members)
-        if group:
-            label = html.escape(group)
-            inner = f'<section class="group" aria-label="{label}"><h2>{label}</h2>{inner}</section>'
-        graph += inner
-    graph = (
-        graph
-        + "".join(nodes[s] for s in ("edit", "change-review", "verification"))
-        + '<div class="branch"><div class="route"><span>Passed ↓</span>'
-        + nodes["publish"]
-        + "</div>"
-        + '<section class="group repair" aria-label="Bounded repair route"><h2>Review or tests fail ↴</h2>'
-        + "".join(
-            nodes[s]
-            for s in ("repair-1", "change-review-2", "verification-2", "repair-2", "change-review-3", "verification-3")
-        )
-        + '<p class="return">Verified repair</p></section>'
-        + '<div class="rejoin" role="img" aria-label="Verified repair returns to draft publication">'
-        + '<svg viewBox="0 0 400 48" preserveAspectRatio="none" aria-hidden="true">'
-        + '<path d="M300 0 V34 H100 V4 M94 12 L100 4 L106 12" vector-effect="non-scaling-stroke"/></svg>'
-        + "<span>Repair rejoin → publication</span></div></div>"
-    )
-    panels = "".join(
-        f'<section id="detail-{stage}" aria-label="{html.escape(label)} details" hidden></section>'
-        for stage, label in STAGES
-    )
-    return (
-        (HERE / "index.html")
-        .read_text(encoding="utf-8")
-        .replace("<!-- stages -->", graph)
-        .replace("<!-- inspector -->", panels)
-        .encode()
-    )
+    data = json.dumps({"stages": manifest(), "plan": [stage["id"] for stage in FLOW["plan"]]})
+    # A JSON data block is never executed, so the strict script-src policy holds. Escaping < keeps text inside it.
+    safe = data.replace("<", "\\u003c")
+    block = f'<script type="application/json" id="manifest">{safe}</script>'
+    return (HERE / "index.html").read_text(encoding="utf-8").replace("<!-- manifest -->", block).encode()
 
 
 def serve(repo, run, task, handshake):

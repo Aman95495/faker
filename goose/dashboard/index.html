@@ -2,57 +2,169 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Goose run dashboard</title>
+<title>Goose run</title>
 <style>
-:root{color-scheme:dark;font:15px/1.5 system-ui,sans-serif;background:#101117;color:#ececf4}
-body{max-width:78rem;margin:auto;padding:clamp(.8rem,3vw,2.5rem)}
-h1{font-size:clamp(1.9rem,4vw,2.7rem);margin:0}
-h2{font-size: .78rem;text-transform:uppercase;letter-spacing:.1em;margin:0 0 .45rem;color:#acb1cd}
-p{margin:.4rem 0} a{color:#b9bcff} nav,#jobs{display:flex;flex-wrap:wrap;gap:.35rem 1rem;margin:.5rem 0}
-.layout{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:1rem;margin-top:1.25rem;align-items:start}
-.canvas,.inspector{border:1px solid #303244;border-radius:1rem;padding:clamp(.65rem,2vw,1.2rem);min-width:0}
-.canvas{background:#171821 radial-gradient(#303243 1px,transparent 1px) 0 0/17px 17px}
-.inspector{position:sticky;top:1rem;background:#191a24;max-height:calc(100vh - 4rem);overflow:auto}
-.node{min-width:0;display:grid;justify-items:center}.node button{max-width:24rem}
-.edge{display:block;height:1rem;width:2px;background:#767b9b;position:relative}
-.edge::after{content:"";position:absolute;bottom:0;left:-3px;border:4px solid transparent;border-top-color:#767b9b;border-bottom:0}
-.node:has(button[data-state=active],button[data-state=retrying])>.edge{background:linear-gradient(#505284,#a8a1ff,#505284);background-size:100% 200%;animation:flow .85s linear infinite}
-@keyframes flow{to{background-position:0 200%}}
-button{width:100%;min-height:2.6rem;display:grid;grid-template-columns:1rem minmax(0,1fr) auto;gap:.45rem;align-items:center;text-align:left;border-radius:.5rem;border:1px solid #565973;background:#242636;color:inherit;padding:.45rem .6rem;font:inherit;cursor:pointer}
-button:disabled{cursor:default;color:#a5a8bb;background:#1c1e2a;border-color:#37394e}
-button[aria-expanded=true]{outline:2px solid #b5afff;background:#343259}
-button:focus-visible,a:focus-visible{outline:2px solid #c7c0ff;outline-offset:3px}
-.stage-status{font-size:.72rem;text-align:right;color:#c1c2d3}
-.mark{font-weight:700;text-align:center}
-[data-state=succeeded] .mark{color:#8ee2b7}
-[data-state=failed] .mark,[data-state=stopped] .mark{color:#ff9f9f}
-[data-state=retrying] .stage-status,[data-state=clarification] .mark{color:#ffca80}
-[data-state=active] .mark,[data-state=retrying] .mark{width:.69rem;height:.69rem;border:2px solid #52557e;border-top-color:#b5afff;border-radius:50%;animation:spin .85s linear infinite}
-@keyframes spin{to{transform:rotate(360deg)}}
-.group{border:1px solid #4b4e6a;border-radius:.65rem;padding:.5rem;margin:.8rem 0 0;background:#222435a0}
-.group .node:first-of-type .edge{display:none}
-.branch{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.7rem;border-top:2px solid #767b9b;margin-top:1rem;padding-top:.4rem}
-.branch .group{margin:0}.branch .route{display:flex;flex-direction:column;min-width:0}.branch .route>.node{flex:1;align-content:end}.rejoin{grid-column:1/-1;text-align:center;font-size:.76rem;color:#b9bcff}.rejoin svg{display:block;width:100%;height:2.5rem;fill:none;stroke:#8b8fcb;stroke-width:1.5}.route>span,.return{font-size:.76rem;color:#c2c3d7}
-.inspector section:not([hidden]){animation:reveal .22s ease-out}
-@keyframes reveal{from{opacity:0;transform:translateX(.6rem)}to{opacity:1;transform:none}}
-.inspector h3{font-size:.86rem;margin:1rem 0 .2rem;color:#c8caff}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#11121b;border-radius:.5rem;padding:.6rem;max-height:16rem;overflow:auto;margin:.2rem 0}
-.muted{color:#a8aac1}.summary{overflow-wrap:anywhere}
-@media(max-width:800px){.layout{grid-template-columns:minmax(0,1fr)}.inspector{position:static;max-height:none}}
-@media(max-width:480px){.branch button{grid-template-columns:.8rem minmax(0,1fr)}.branch .stage-status{grid-column:2;text-align:left}}
-@media(prefers-reduced-motion:reduce){*,*::after{animation:none!important}}
+/* VOICE work: a live operations board for one pipeline run, read by developers and reviewers
+   IDEA a metro line map: stages are stations, zones are lines, a token rides to the station working now
+   PICTURE the run map, full width under the title; the repair loop is a branch line that rejoins at publication
+   COLOUR white or night ground, ink text; lines plan blue, build red, prove green, repair amber, ship ink
+   TYPE system UI sans at 800 for titles and figures, the same face for text, monospace only for paths and output
+   LAYOUT laptop: title and figures, map band, then inspector beside a legend column; phone: map turns vertical */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#101318,#eef1f6);--muted:light-dark(#596170,#9ba4b4);--rule:light-dark(#e3e6eb,#262c37);--panel:light-dark(#f6f7f9,#151a22);--plan:light-dark(#0a5cff,#5b93ff);--build:light-dark(#e6261f,#ff5d52);--prove:light-dark(#00a05a,#2fd283);--repair:light-dark(#e0a100,#ffc23d);--ship:var(--ink);--bad:light-dark(#d01c14,#ff6b61);--good:light-dark(#00874c,#38d98b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{background:var(--bg)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+a{color:var(--plan)}a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var(--plan);outline-offset:2px;border-radius:4px}
+code,pre,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1280px;margin:0 auto}
+.top .wrap{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:clamp(16px,3vw,48px);align-items:end}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:4px 12px 4px 8px;border-radius:99px;background:var(--panel);font-weight:650;font-size:14px;margin:0 0 12px}
+.pill::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--muted)}
+.pill[data-tone=live]::before{background:var(--plan);box-shadow:0 0 0 0 var(--plan);animation:beat 1.6s infinite}
+.pill[data-tone=good]::before{background:var(--good)}.pill[data-tone=bad]::before{background:var(--bad)}.pill[data-tone=ask]::before{background:var(--repair)}
+h1{font-size:clamp(24px,2.8vw,36px);max-width:34ch;line-height:1.08;letter-spacing:-.02em;margin:0 0 8px;font-weight:800;overflow-wrap:anywhere}
+.more summary{cursor:pointer;color:var(--muted);font-size:14px}.more pre{white-space:pre-wrap;max-height:16rem;overflow:auto;background:var(--panel);padding:12px;border-radius:8px}
+nav{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:14px}
+.figures{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;margin:0;background:var(--rule);border:1px solid var(--rule);border-radius:12px;overflow:hidden}
+.figures div{background:var(--bg);padding:12px 14px}
+.figures dt{font-size:13px;color:var(--muted)}.figures dd{margin:0;font-size:clamp(22px,2.4vw,30px);font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.figures small{display:block;font-size:13px;color:var(--muted);font-weight:500;letter-spacing:0;white-space:normal}
+.question{margin:0 max(4vw,16px);border-radius:12px;background:color-mix(in srgb,var(--repair) 18%,var(--bg));border:2px solid var(--repair);padding:16px 20px}
+.question .wrap{display:grid;gap:6px}.question strong{font-size:18px}.question code{display:block;background:var(--bg);padding:8px 10px;border-radius:6px;overflow-wrap:anywhere}
+.mapband{border-block:1px solid var(--rule);background:var(--panel)}
+.map{position:relative;max-width:1280px;margin:0 auto;height:250px}
+.map svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.seg{fill:none;stroke-width:9;stroke-linecap:round;stroke-linejoin:round}
+.seg.todo{stroke-width:5;stroke-dasharray:2 10;opacity:.55}
+.seg.live{stroke-dasharray:14 10;animation:flow 1s linear infinite}
+.token circle{fill:var(--bg);stroke:var(--ink);stroke-width:4}.token .core{fill:var(--ink);stroke:none}
+.token{transition:transform .9s cubic-bezier(.5,0,.2,1)}
+.zone{position:absolute;font-size:13px;font-weight:700;line-height:1.25;padding-left:8px;border-left:4px solid currentColor;overflow:hidden}
+.zone span{display:block;color:var(--muted);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.station{position:absolute;display:flex;flex-direction:column;align-items:center;gap:4px;width:118px;margin-left:-59px;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:center;cursor:pointer}
+.station.up{flex-direction:column-reverse}
+.station .dot{width:22px;height:22px;border-radius:50%;background:var(--bg);border:4px solid var(--z);flex:none;display:grid;place-items:center;font-size:12px;font-weight:800;line-height:1;transition:transform .2s}
+.station .label{display:grid;gap:2px}
+.station .name{font-size:13px;font-weight:650;line-height:1.2}
+.station .state{font-size:12px;color:var(--muted);line-height:1.1}
+.station[data-state=upcoming] .dot{border-color:color-mix(in srgb,var(--z) 45%,var(--bg))}
+.station[data-state=upcoming] .name{color:var(--muted);font-weight:500}
+.station[data-state=succeeded] .dot{background:var(--z)}
+.station[data-state=succeeded] .dot::after{content:"";width:5px;height:9px;border:solid var(--bg);border-width:0 2.5px 2.5px 0;transform:translate(0,-1px) rotate(45deg)}
+.station[data-state=failed] .dot,.station[data-state=stopped] .dot{background:var(--bad);border-color:var(--bad);color:#fff}
+.station[data-state=failed] .dot::after{content:"×";font-size:15px}.station[data-state=stopped] .dot::after{content:"■";font-size:9px}
+.station[data-state=clarification] .dot{background:var(--repair);border-color:var(--repair);color:#111}.station[data-state=clarification] .dot::after{content:"?"}
+.station[data-state=skipped] .dot{border-style:dashed;opacity:.6}
+.station[data-state=active] .dot,.station[data-state=retrying] .dot{animation:beat 1.6s infinite;box-shadow:0 0 0 0 var(--z)}
+.station[data-state=retrying] .dot{border-style:dashed;border-color:var(--repair)}
+.station[aria-pressed=true] .dot{transform:scale(1.25);outline:3px solid var(--ink);outline-offset:3px}
+.station:hover .dot{transform:scale(1.15)}
+.notice{max-width:1280px;margin:8px auto 0;color:var(--muted);font-size:14px;min-height:1.5em}
+.panes .wrap{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:clamp(16px,3vw,40px);align-items:start}
+.inspector{border:1px solid var(--rule);border-radius:14px;padding:clamp(16px,2.4vw,28px);min-height:420px}
+.ihead{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 12px;justify-content:space-between}
+.ihead h2{margin:0;font-size:clamp(22px,2.4vw,28px);letter-spacing:-.02em;line-height:1.15}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-block;padding:2px 10px;border-radius:99px;font-size:13px;font-weight:650;background:var(--panel);border:1px solid var(--rule);white-space:nowrap}
+.chip.k-model{color:var(--plan)}.chip.k-agent{color:var(--build)}.chip.k-runner{color:var(--prove)}
+.chip.s-succeeded{color:var(--good)}.chip.s-failed,.chip.s-stopped{color:var(--bad)}.chip.s-clarification,.chip.s-retrying{color:var(--repair)}
+.about{font-size:17px;margin:12px 0 4px;max-width:65ch}
+.inspector h3{font-size:15px;margin:22px 0 8px}
+.follow{font:inherit;font-size:14px;padding:6px 12px;border-radius:8px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer}
+.tally{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:var(--muted)}.tally b{color:var(--ink);font-size:18px}
+.feed{list-style:none;margin:0;padding:0;border-left:2px solid var(--rule)}
+.feed li{display:grid;grid-template-columns:3.6em 5.4em minmax(0,1fr);gap:4px 10px;padding:6px 0 6px 12px;position:relative;font-size:14px;animation:arrive .35s ease-out}
+.feed li::before{content:"";position:absolute;left:-6px;top:13px;width:10px;height:10px;border-radius:50%;background:var(--bg);border:2px solid var(--muted)}
+.feed li.ok::before{border-color:var(--good);background:var(--good)}.feed li.bad::before{border-color:var(--bad);background:var(--bad)}
+.feed .t{color:var(--muted);font-variant-numeric:tabular-nums}
+.verb{font-weight:700}.v-edit,.v-create,.v-delete{color:var(--build)}.v-test{color:var(--prove)}.v-read,.v-search,.v-list{color:var(--plan)}
+.feed .what{overflow-wrap:anywhere}.feed .what code{font-size:13px}.feed .res{grid-column:3;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.feed li.note{grid-template-columns:3.6em minmax(0,1fr);color:var(--muted)}
+.points{margin:0;padding-left:20px}.points li{margin:4px 0}
+.checks{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.checks li{display:flex;justify-content:space-between;gap:12px;padding:8px 12px;border-radius:8px;background:var(--panel)}
+.checks .pass{color:var(--good);font-weight:700}.checks .fail{color:var(--bad);font-weight:700}
+details.raw{border-top:1px solid var(--rule);padding:8px 0}details.raw summary{cursor:pointer;font-weight:600;font-size:14px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--panel);border-radius:8px;padding:12px;max-height:22rem;overflow:auto;margin:8px 0 0}
+.empty{color:var(--muted)}
+aside section{margin-bottom:26px}aside h2{font-size:17px;margin:0 0 10px}
+.legend{display:grid;gap:8px;margin:0;padding:0;list-style:none;font-size:14px}
+.legend li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:10px;align-items:center}
+.sw{height:9px;border-radius:5px;background:var(--z)}.sw.dash{height:0;border-top:5px dotted var(--muted);background:none}
+.sw.dot{width:20px;height:20px;border-radius:50%;border:4px solid var(--z);background:var(--bg);justify-self:center}
+.sw.dot.fill{background:var(--z)}.sw.dot.ask{background:var(--repair);border-color:var(--repair)}.sw.dot.bad{background:var(--bad);border-color:var(--bad)}
+.sw.dot.live{animation:beat 1.6s infinite;box-shadow:0 0 0 0 var(--plan)}
+.how ol{margin:0;padding-left:20px;font-size:15px}.how li{margin:6px 0}
+.jobs a{display:block;font-size:14px}
+@keyframes beat{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--z,var(--plan)) 60%,transparent)}70%{box-shadow:0 0 0 12px transparent}100%{box-shadow:0 0 0 0 transparent}}
+@keyframes flow{to{stroke-dashoffset:-24}}
+@keyframes arrive{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+@media(max-width:900px){.top .wrap,.panes .wrap{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:719px){.station{flex-direction:row;width:auto;max-width:calc(100% - 40px);margin-left:-11px;text-align:left;gap:10px}.station.up{flex-direction:row}.station .label{display:grid}.feed li{grid-template-columns:3.2em minmax(0,1fr)}.feed li .verb{grid-column:2}.feed li .what,.feed .res{grid-column:2}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
+<!-- manifest -->
 <script defer src="app.js"></script>
-<main>
-<header class="summary">
-<h1>Goose run</h1><p id="task"></p><p id="run-status" role="status">Waiting for GitHub Actions</p>
-<nav aria-label="Run links" id="links"></nav><div id="jobs" aria-label="GitHub jobs"></div>
-<p id="notice" class="muted">Waiting for the first cloud progress batch.</p>
+<body>
+<header class="band top">
+  <div class="wrap">
+    <div>
+      <p class="pill" id="status" role="status" data-tone="">Connecting to the run</p>
+      <h1 id="task">Goose run</h1>
+      <details class="more" id="task-more" hidden><summary>Full task</summary><pre id="task-full"></pre></details>
+      <nav aria-label="Run links" id="links"></nav>
+    </div>
+    <dl class="figures" aria-label="Run figures">
+      <div><dt>Elapsed</dt><dd id="f-elapsed">0:00</dd></div>
+      <div><dt>Stations passed</dt><dd id="f-stations">0</dd></div>
+      <div><dt>Agent actions</dt><dd id="f-actions">0<small>no session yet</small></dd></div>
+      <div><dt>Attempts</dt><dd id="f-attempts">0 of 3</dd></div>
+    </dl>
+  </div>
 </header>
-<div class="layout">
-<section class="canvas" aria-label="Goose workflow flowchart"><!-- stages --></section>
-<aside class="inspector" aria-label="Stage inspector"><h2>Stage inspector</h2>
-<p id="inspector-empty" class="muted">Select a stage to inspect its execution.</p><!-- inspector --></aside>
+<div class="question" id="question" hidden role="alert">
+  <div class="wrap">
+    <strong>Goose needs your answer</strong>
+    <span id="question-text"></span>
+    <span>Answer by resuming this run in a fresh runner. Planning that already passed is restored.</span>
+    <code id="question-command"></code>
+  </div>
 </div>
+<section class="band mapband" aria-label="Run map">
+  <div class="map" id="map"><svg id="track" aria-hidden="true"></svg></div>
+  <p class="notice" id="notice" aria-live="polite"></p>
+</section>
+<main class="band panes">
+  <div class="wrap">
+    <section class="inspector" id="inspector" aria-live="polite"><p class="empty">Waiting for the first stage.</p></section>
+    <aside>
+      <section>
+        <h2>Reading the map</h2>
+        <ul class="legend">
+          <li><span class="sw" style="--z:var(--plan)"></span>Plan line: a model thinks, with no tools</li>
+          <li><span class="sw" style="--z:var(--build)"></span>Build line: the agent edits in a sandbox</li>
+          <li><span class="sw" style="--z:var(--prove)"></span>Prove line: review and the runner's own checks</li>
+          <li><span class="sw" style="--z:var(--repair)"></span>Repair loop: used only when review or checks fail</li>
+          <li><span class="sw dash"></span>Track not reached yet</li>
+          <li><span class="sw dot live" style="--z:var(--plan)"></span>Working now; the token rides here</li>
+          <li><span class="sw dot fill" style="--z:var(--prove)"></span>Passed</li>
+          <li><span class="sw dot ask"></span>Waiting for your answer</li>
+          <li><span class="sw dot bad"></span>Failed or stopped</li>
+        </ul>
+      </section>
+      <section class="how">
+        <h2>How a run works</h2>
+        <ol>
+          <li>Planning stations each ask the model one narrow question and accept only a checked JSON answer.</li>
+          <li>The agent then works like a developer in an editor: it searches, reads, edits and runs tests, but has no shell or network.</li>
+          <li>A separate reviewer and the runner's own test and lint checks decide whether the change is good. The agent's word is never trusted.</li>
+          <li>Failures go back to the agent at most twice. A passing change becomes a draft pull request for a person to review.</li>
+        </ol>
+      </section>
+      <section class="jobs"><h2>GitHub jobs</h2><div id="jobs"><span class="empty">Not started yet.</span></div></section>
+    </aside>
+  </div>
 </main>
 </html>

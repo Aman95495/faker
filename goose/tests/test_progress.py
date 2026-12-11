@@ -75,7 +75,15 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(state["status"], "in_progress")
         self.assertEqual(len(state["events"]), 1)
         self.assertEqual(state["events"][0]["details"][0]["text"], "<script>[redacted]</script>")
-        self.assertEqual(dashboard.page().count(b" disabled>"), len(dashboard.STAGES))
+        html = dashboard.page().decode()
+        block = html.split('<script type="application/json" id="manifest">', 1)[1].split("</script>", 1)[0]
+        data = json.loads(block)
+        self.assertEqual([stage["id"] for stage in data["stages"]], [stage for stage, _ in dashboard.STAGES])
+        self.assertTrue(
+            all(stage["about"] and stage["kind"] in ("model", "agent", "runner") for stage in data["stages"])
+        )
+        with patch("goose.dashboard.server.manifest", return_value=[{"id": "x", "about": "</script><b>"}]):
+            self.assertNotIn("</script><b>", dashboard.page().decode())
 
     def test_early_failed_run_bypasses_spinner(self):
         viewer = dashboard.Watcher("sample/repo", "42", "A public task")
