@@ -13,6 +13,7 @@
   "setup": [
     ["python", "-m", "pip", "install", "coverage>=5.2", "freezegun", "pytest>=6.0.1", "python-stdnum>=1.20", "ukpostcodeparser>=1.1.1", "validators>=0.13.0", "sphinx>=2.4,<3.0", "Pillow", "xmltodict"]
   ],
+  "targeted": ["env", "PYTHONPATH=/repo", "PYTEST_PLUGINS=faker.contrib.pytest.plugin", "python", "-m", "pytest", "-q", "-p", "no:cacheprovider"],
   "focused": [["env", "PYTHONPATH=/repo", "PYTEST_PLUGINS=faker.contrib.pytest.plugin", "python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_proxy.py", "tests/pytest/test_unique_clear.py"]],
   "full": [
     ["env", "PYTHONPATH=/repo", "PYTEST_PLUGINS=faker.contrib.pytest.plugin", "coverage", "run", "--data-file=/tmp/coverage", "--source=faker", "-m", "pytest", "-p", "no:cacheprovider"],

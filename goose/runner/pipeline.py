@@ -16,7 +16,13 @@ import warnings
 
 from pathlib import Path
 
-from goose.runner.agents import EDIT_CONTRACT, HANDOFF_CONTRACT, InvalidAnswer, MalformedObservations, make_agent
+from goose.runner.agents import (
+    HANDOFF_CONTRACT,
+    SESSION_CONTRACT,
+    InvalidAnswer,
+    MalformedObservations,
+    make_agent,
+)
 from goose.runner.progress import (
     FLOW,
     GOOSE,
@@ -30,15 +36,12 @@ from goose.runner.progress import (
     text_error,
 )
 from goose.runner.publish import (
-    MAX_FILES,
     MAX_NOTES,
     SECRET,
     BaseTree,
     Refusal,
-    allowed_path,
     config,
     git,
-    matches,
     result_manifest,
 )
 
@@ -121,60 +124,6 @@ def handoff(result, evidence):
     return result
 
 
-def edit_result(result, current, tree, settings):
-    if not isinstance(result, dict) or result.keys() != {"status", "edits"} or not isinstance(result["edits"], list):
-        raise Refusal("Invalid edit response envelope.")
-    if SECRET.search(json.dumps(result, ensure_ascii=False)):
-        raise Refusal("Edit response contains apparent credentials.")
-    status = result["status"]
-    if status in ("needs_clarification", "no_change") and not result["edits"]:
-        return status, current
-    if status != "ok":
-        raise Refusal("Invalid edit status.")
-    for edit in result["edits"]:
-        if (
-            not isinstance(edit, dict)
-            or not allowed_path(edit.get("path"))
-            or not matches(edit["path"], settings["edit"])
-        ):
-            raise Refusal("Goose proposed a protected or out-of-scope path.")
-    if not 1 <= len(result["edits"]) <= MAX_FILES:
-        raise MalformedObservations("An OK edit must include one to six replacements.")
-    files = current.copy()
-    for edit in result["edits"]:
-        if edit.keys() != {"path", "old", "new"}:
-            raise MalformedObservations("Each edit must provide path, old, and new fields.")
-        path, old, new = edit["path"], edit["old"], edit["new"]
-        if (
-            any(value is not None and (not isinstance(value, str) or len(value) > 5000) for value in (old, new))
-            or old == new
-        ):
-            raise MalformedObservations("Edit fields must describe a real replacement using bounded strings or null.")
-        original = tree.text(path)
-        text = files.get(path, original)
-        if old is None and text is None:
-            updated = new
-        elif new is None and old == text:
-            updated = None
-        elif old and new is not None and text is not None and text.count(old) == 1:
-            updated = text.replace(old, new, 1)
-        elif isinstance(old, str) and text is not None:
-            raise MalformedObservations(
-                f"The old anchor for {path} occurs {text.count(old)} times in its current text; it must occur exactly"
-                " once. Copy it character for character from editable, including indentation."
-            )
-        else:
-            raise MalformedObservations(f"Use old=null only for a new file and new=null only to delete {path}.")
-        if updated == original:
-            files.pop(path, None)
-        else:
-            files[path] = updated
-    if files:
-        tree.validate(files, settings)
-        syntax_check(files)
-    return status, files
-
-
 def syntax_check(files):
     """Parse changed Python files without running them, so a broken candidate never costs a review and test round."""
     for path, text in files.items():
@@ -207,35 +156,6 @@ def candidate_diff(tree, files):
     return diff
 
 
-def changed_lines(before, after):
-    """Line indexes in `after` that differ from `before`."""
-    matcher = difflib.SequenceMatcher(None, before, after, autojunk=False)
-    return [j1 for tag, _, _, j1, _ in matcher.get_opcodes() if tag != "equal"]
-
-
-def editing_evidence(tree, settings, evidence, chosen, files, terms):
-    paths = list(dict.fromkeys([*files, *chosen, *evidence]))
-    excerpts = {}
-    for path in paths:
-        if len(excerpts) >= 7 or not allowed_path(path) or not matches(path, settings["edit"]):
-            continue
-        text = files[path] if path in files else tree.text(path)
-        if not text or SECRET.search(text):
-            continue
-        if len(text) <= 6500:
-            excerpts[path] = [text]
-        else:
-            lines = text.splitlines(keepends=True)
-            hits = [i for i, line in enumerate(lines) if any(term in line.lower() for term in terms)]
-            hits.sort(key=lambda i: not any("_" in term and term in lines[i].lower() for term in terms))
-            # A repair must see the candidate's changed lines to anchor on them, before any keyword match.
-            base = tree.text(path) if path in files else None
-            changed = changed_lines(base.splitlines(keepends=True), lines)[:3] if base else []
-            starts = list(dict.fromkeys(changed + hits[:3] + [0]))[:5]
-            excerpts[path] = ["".join(lines[max(0, i - 8) : i + 24])[:2500] for i in starts]
-    return excerpts
-
-
 def snapshot(tree, destination):
     if any(mode not in ("100644", "100755") for mode, _ in tree.entries.values()):
         raise Refusal("Test snapshots require a regular-file Git tree without symlinks or submodules.")
@@ -264,6 +184,108 @@ def docker(*args, timeout=180):
         if re.search(r"connection reset|TLS handshake timeout|temporary failure|\b50[0234]\b", exc.stderr or "", re.I):
             raise TransientError(f"Docker {args[0]} had a transport error") from None
         raise Refusal(f"Docker infrastructure or dependency setup failed ({args[0]}).") from exc
+
+
+def run_check(image, source, command, label, echo=True):
+    name = f"goose-check-{uuid.uuid4().hex}"
+    tail = bytearray()
+    start = [
+        "docker",
+        "run",
+        "--rm",
+        "--name",
+        name,
+        "--network",
+        "none",
+        "--read-only",
+        "--tmpfs",
+        "/tmp:rw,nosuid,nodev,size=512m",
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges",
+        "--pids-limit",
+        "200",
+        "--memory",
+        "3g",
+        "--cpus",
+        "2",
+        "--user",
+        "65534:65534",
+        "--mount",
+        f"type=bind,source={source},target=/repo,readonly",
+        "--workdir",
+        "/repo",
+        "--env",
+        "HOME=/tmp",
+        "--env",
+        "PYTHONDONTWRITEBYTECODE=1",
+        "--log-driver",
+        "none",
+        "--entrypoint",
+        "/usr/bin/env",
+        image,
+        *command,
+    ]
+    # Only the read-only candidate snapshot enters the container. It receives zero Actions or model credentials.
+    if echo:
+        log("check", f"{label} started")
+    with subprocess.Popen(start, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
+
+        def collect():
+            while chunk := process.stdout.read(4096):
+                tail.extend(chunk)
+                del tail[:-18_000]
+
+        reader = threading.Thread(target=collect)
+        reader.start()
+        try:
+            status = process.wait(timeout=220)
+        except subprocess.TimeoutExpired:
+            subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=20)
+            process.kill()
+            process.wait()
+            raise TransientError(f"{label} timed out in its test container") from None
+        finally:
+            reader.join()
+    if status in (125, 137, 143) or status < 0:
+        raise TransientError(f"{label} was interrupted by its container (exit {status})")
+    if status >= 126:
+        raise Refusal(f"{label} could not run its configured command (exit {status}).")
+    details = safe_text(tail.decode(errors="replace"), 18_000)
+    details = "".join(char if char.isprintable() or char == "\n" else " " for char in details)
+    for line in details.splitlines()[-18:] if echo else ():
+        print(f"  | {line[:400]}", flush=True)
+    verdict = "failed" if status else "passed"
+    if echo:
+        log("check", f"{label} {verdict}")
+    return verdict, details
+
+
+class AgentWorkspace:
+    """The writable checkout (base plus the current candidate) that agent sessions edit through runner/tools.py."""
+
+    def __init__(self, tree, root, image):
+        self.tree = tree
+        self.root = root
+        self.image = image
+        self.state = root.with_name(root.name + "-state.json")
+        snapshot(tree, root)
+
+    def tool_server(self, stage):
+        settings = {"root": str(self.root), "state": str(self.state), "stage": stage, "image": self.image}
+        settings["events"] = os.environ.get("GOOSE_EVENTS", "")
+        return [sys.executable, "-B", str(GOOSE / "runner" / "tools.py"), json.dumps(settings)]
+
+    def collect(self):
+        """The candidate is whatever the session left in the files, plus the redacted tool actions it took."""
+        saved = json.loads(self.state.read_text(encoding="utf-8")) if self.state.exists() else {}
+        files = {}
+        for path in saved.get("changed", []):
+            text = (self.root / path).read_text(encoding="utf-8")
+            if text != self.tree.text(path):
+                files[path] = text
+        return files, saved.get("actions", [])
 
 
 class Checks:
@@ -304,12 +326,23 @@ class Checks:
         self.image = self.local_image
         self.ready = True
 
+    def ensure(self):
+        if not self.ready:
+            if self.container or self.local_image:
+                self.close()
+            self.prepare()
+
+    def workspace(self):
+        self.ensure()
+        return AgentWorkspace(self.tree, self.temp / f"workspace-{uuid.uuid4().hex}", self.image)
+
     def close(self):
         for args in (("rm", "-f", self.container), ("image", "rm", "-f", self.local_image)):
             if args[-1]:
                 subprocess.run(["docker", *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
 
     def __call__(self, files, attempt):
+        self.ensure()
         source = self.temp / f"attempt-{attempt}-{uuid.uuid4().hex}"
         snapshot(self.tree, source)
         for path, value in files.items():
@@ -335,82 +368,12 @@ class Checks:
         return results, diagnostics
 
     def check(self, source, command, label):
-        name = f"goose-check-{uuid.uuid4().hex}"
-        tail = bytearray()
-        start = [
-            "docker",
-            "run",
-            "--rm",
-            "--name",
-            name,
-            "--network",
-            "none",
-            "--read-only",
-            "--tmpfs",
-            "/tmp:rw,nosuid,nodev,size=512m",
-            "--cap-drop",
-            "ALL",
-            "--security-opt",
-            "no-new-privileges",
-            "--pids-limit",
-            "200",
-            "--memory",
-            "3g",
-            "--cpus",
-            "2",
-            "--user",
-            "65534:65534",
-            "--mount",
-            f"type=bind,source={source},target=/repo,readonly",
-            "--workdir",
-            "/repo",
-            "--env",
-            "HOME=/tmp",
-            "--env",
-            "PYTHONDONTWRITEBYTECODE=1",
-            "--log-driver",
-            "none",
-            "--entrypoint",
-            "/usr/bin/env",
-            self.image,
-            *command,
-        ]
-        # Only the read-only candidate snapshot enters the container. It receives zero Actions or model credentials.
-        log("check", f"{label} started")
-        with subprocess.Popen(start, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
-
-            def collect():
-                while chunk := process.stdout.read(4096):
-                    tail.extend(chunk)
-                    del tail[:-18_000]
-
-            reader = threading.Thread(target=collect)
-            reader.start()
-            try:
-                status = process.wait(timeout=220)
-            except subprocess.TimeoutExpired:
-                subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=20)
-                process.kill()
-                process.wait()
-                raise TransientError(f"{label} timed out in its test container") from None
-            finally:
-                reader.join()
-        if status in (125, 137, 143) or status < 0:
-            raise TransientError(f"{label} was interrupted by its container (exit {status})")
-        if status >= 126:
-            raise Refusal(f"{label} could not run its configured command (exit {status}).")
-        details = safe_text(tail.decode(errors="replace"), 18_000)
-        details = "".join(char if char.isprintable() or char == "\n" else " " for char in details)
-        for line in details.splitlines()[-18:]:
-            print(f"  | {line[:400]}", flush=True)
-        verdict = "failed" if status else "passed"
-        log("check", f"{label} {verdict}")
-        return verdict, details
+        return run_check(self.image, source, command, label)
 
 
-def model_stage(display, stage, packet, ask, validate):
+def model_stage(display, stage, packet, ask, validate, workspace=None):
     instructions = (GOOSE / "prompts" / f"{stage}.md").read_text(encoding="utf-8")
-    contract = EDIT_CONTRACT if stage in ("edit", "repair") else HANDOFF_CONTRACT
+    contract = SESSION_CONTRACT if workspace else HANDOFF_CONTRACT
     request = packet["task"] + "".join(f"\n\nClarification: {text}" for text in packet.get("clarifications", []))
     details = [("Task and stage instructions", request + "\n\n" + instructions + "\n\n" + contract)]
     if stage == PLAN_STAGES[0]:
@@ -420,27 +383,21 @@ def model_stage(display, stage, packet, ask, validate):
         details.append(("Context paths", "\n".join(packet["evidence"])))
         if packet["handoffs"]:
             details.append(("Validated handoffs sent as context", json.dumps(packet["handoffs"], indent=2)))
-    if "editable" in packet or "diff" in packet:
-        evidence = packet.get("editable", {})
-        changes = [line for line in packet.get("diff", "").splitlines() if line.startswith(("--- ", "+++ ", "@@ "))]
-        changed_paths = {line.removeprefix("+++ b/") for line in changes if line.startswith("+++ b/")}
-        public = {
-            path: ["Previously edited candidate excerpt omitted."] if path in changed_paths else excerpts
-            for path, excerpts in evidence.items()
-        }
+    if "diff" in packet:
         feedback = {
-            "changed locations": changes,
+            "changed locations": [
+                line for line in packet["diff"].splitlines() if line.startswith(("--- ", "+++ ", "@@ "))
+            ],
             "test feedback": packet.get("failed_checks", {}),
             "review feedback": packet.get("review", []),
         }
-        description = (
-            json.dumps(feedback, indent=2) + "\n\nSelected editable evidence:\n" + json.dumps(public, indent=2)
-        )
-        details.append(("Edit evidence and feedback", description))
-    emit(display, "active", "Preparing the model request", details)
+        details.append(("Earlier candidate feedback", json.dumps(feedback, indent=2)))
+    emit(display, "active", "Starting the agent session" if workspace else "Preparing the model request", details)
 
     def invoke(correction):
         request = dict(packet, schema_repair=correction) if correction else packet
+        if workspace:
+            return validate(ask(stage, request, workspace=workspace.tool_server(display)))
         return validate(ask(stage, request))
 
     try:
@@ -448,6 +405,17 @@ def model_stage(display, stage, packet, ask, validate):
     except (Refusal, InvalidAnswer, TransientError) as error:
         emit(display, "failed", str(error))
         raise
+
+
+def session_result(result):
+    """An agent session's final message. The files it left are the candidate, so only the status matters here."""
+    if not isinstance(result, dict) or result.get("status") not in ("ok", "needs_clarification", "no_change"):
+        raise InvalidAnswer("The session must finish with status ok, needs_clarification or no_change.")
+    points = result.get("points")
+    reply = {"status": result["status"], "points": points if points and not observations_error(points) else []}
+    if isinstance(result.get("error"), str):
+        reply["error"] = result["error"][:280]
+    return reply
 
 
 def finish_handoff(stage, result):
@@ -542,60 +510,70 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
             return None, f"plan {result['status']}"
         handoffs[stage] = result
     chosen = handoffs[FLOW["files_from"]]["paths"]
-    history, files = [], {}
+    history, files, workspace = [], {}, None
     for attempt in range(1, 4):
         log("attempt", f"{attempt} of 3")
         edit = "edit" if attempt == 1 else "repair"
         edit_step = edit if attempt == 1 else f"repair-{attempt - 1}"
         review_step = "change-review" if attempt == 1 else f"change-review-{attempt}"
         verify_step = "verification" if attempt == 1 else f"verification-{attempt}"
-        editable = editing_evidence(tree, settings, evidence, chosen, files, terms)
-        intended = {*chosen, *files} & editable.keys()
-        if intended:
-            editable = {path: excerpt for path, excerpt in editable.items() if path in intended}
-        edit_packet = dict(
+        # One workspace for the whole run: each repair session continues from the files the last one left.
+        workspace = workspace or checks.workspace()
+        session_packet = dict(
             packet,
-            evidence={path: excerpt for path, excerpt in evidence.items() if path in chosen and path not in editable},
+            evidence={path: excerpt for path, excerpt in evidence.items() if path in chosen},
             handoffs={stage: handoffs[stage] for stage in FLOW["edit_handoffs"]},
-            editable=editable,
             diff=candidate_diff(tree, files) if files else "",
             failed_checks=failures,
             review=feedback,
         )
         try:
-            status, proposed = model_stage(
-                edit_step, edit, edit_packet, ask, lambda reply: edit_result(reply, files, tree, settings)
-            )
+            reply = model_stage(edit_step, edit, session_packet, ask, session_result, workspace=workspace)
         except InvalidAnswer as exc:
-            # Includes a format or syntax problem left after the stage's one correction: it spends this attempt.
-            feedback = [str(exc)[:280]]
+            # The final message was unusable; the files the session left still count below.
+            reply = {"status": "ok", "points": [], "error": str(exc)[:280]}
+        if reply["status"] == "needs_clarification":
+            emit(edit_step, "clarification", "needs clarification: " + " ".join(reply["points"]))
+            for point in reply["points"] or ["The agent needs more detail. Resume with the missing decision."]:
+                log("question", point)
+            return None, "edit needs clarification"
+        proposed, actions = workspace.collect()
+        try:
+            if proposed:
+                tree.validate(proposed, settings)
+                syntax_check(proposed)
+        except MalformedObservations as exc:
+            proposed, reply["error"] = {}, str(exc)[:280]
+        if not proposed:
+            if reply["status"] == "no_change" and not files:
+                emit(edit_step, "stopped", "No change needed", [("Agent actions", "\n".join(actions))])
+                return None, "no change"
+            feedback = [reply.get("error") or "The session left no valid change in the files."]
             state["feedback"] = feedback
             history.append({"attempt": attempt, "review": "invalid", "checks": {}})
+            emit(edit_step, "failed", feedback[0], [("Agent actions", "\n".join(actions))])
             emit(review_step, "skipped", "No valid candidate to review")
             emit(verify_step, "skipped", "No valid candidate to verify")
-            log("attempt", f"{attempt} invalid: {exc}")
+            log("attempt", f"{attempt} invalid: {feedback[0]}")
             continue
-        if status == "needs_clarification":
-            emit(edit_step, "clarification", "The model asked for clarification")
-            log("question", "The edit stage needs more detail. Resume with the missing decision or constraint.")
-            return None, "edit needs clarification"
-        if not proposed:
-            emit(edit_step, "stopped", "No change proposed")
-            return None, "no change"
         files = proposed
-        response = {}
-        for path, replacement in sorted(files.items()):
-            original = tree.text(path)
-            response[path] = {
-                "operation": "delete" if replacement is None else "add" if original is None else "modify",
-                "previous lines": len((original or "").splitlines()),
-                "proposed lines": len((replacement or "").splitlines()),
+        response = {
+            path: {
+                "operation": "add" if tree.text(path) is None else "modify",
+                "previous lines": len((tree.text(path) or "").splitlines()),
+                "proposed lines": len(text.splitlines()),
             }
+            for path, text in sorted(files.items())
+        }
         emit(
             edit_step,
             "succeeded",
             "Candidate passed scope validation",
-            [("Validated model edit summary", json.dumps(response, indent=2))],
+            [
+                ("Agent summary", "\n".join(reply["points"]) or "No summary."),
+                ("Agent actions", "\n".join(actions) or "No tool actions."),
+                ("Validated edit summary", json.dumps(response, indent=2)),
+            ],
         )
         diff = candidate_diff(tree, files)
         review = model_stage(
@@ -705,16 +683,9 @@ def main():
             temp = Path(directory)
             checks = Checks(tree, settings, temp)
 
-            def run_checks(files, attempt):
-                if not checks.ready:
-                    if checks.container or checks.local_image:
-                        checks.close()
-                    checks.prepare()
-                return checks(files, attempt)
-
             try:
                 result, outcome = pipeline(
-                    tree, settings, task, make_agent(temp, settings["agent"]), run_checks, saved, state
+                    tree, settings, task, make_agent(temp, settings["agent"]), checks, saved, state
                 )
             finally:
                 checks.close()

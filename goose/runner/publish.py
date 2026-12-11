@@ -84,7 +84,17 @@ def matches(path, patterns):
 def config():
     try:
         value = json.loads((GOOSE / "project.yml").read_text(encoding="utf-8"))
-        if value.keys() != {"context", "search", "edit", "image", "setup", "focused", "full", "agent"}:
+        if value.keys() - {"targeted"} != {"context", "search", "edit", "image", "setup", "focused", "full", "agent"}:
+            raise ValueError
+        targeted = value.get("targeted", [])
+        if (
+            not isinstance(targeted, list)
+            or len(targeted) > 30
+            or targeted
+            and (not targeted[0] or targeted[0][0] == "-")
+        ):
+            raise ValueError
+        if any(not isinstance(arg, str) or not arg.isprintable() or len(arg) > 300 for arg in targeted):
             raise ValueError
         agent = value["agent"]
         if (

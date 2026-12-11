@@ -56,9 +56,8 @@ class ResumeTests(unittest.TestCase):
             "feedback": ["Keep the example under ten lines."],
             "failures": {"full 1": "AssertionError in test_proxy"},
         }
-        ask = Mock(return_value={"status": "needs_clarification", "edits": []})
-        with patch("goose.runner.pipeline.editing_evidence", return_value={"README.rst": ["text"]}):
-            (_, outcome), _ = run(ask, saved)
+        ask = Mock(return_value={"status": "needs_clarification", "points": ["Which seed?"]})
+        (_, outcome), _ = run(ask, saved)
         self.assertEqual(outcome, "edit needs clarification")
         stage, packet = ask.call_args.args
         self.assertEqual(stage, "edit")
@@ -66,8 +65,7 @@ class ResumeTests(unittest.TestCase):
         self.assertEqual(packet["failed_checks"], saved["failures"])
 
         bad = dict(saved, failures={"rm -rf": "x"}, feedback=["x" * 281])
-        with patch("goose.runner.pipeline.editing_evidence", return_value={"README.rst": ["text"]}):
-            run(ask, bad)
+        run(ask, bad)
         self.assertEqual((ask.call_args.args[1]["review"], ask.call_args.args[1]["failed_checks"]), ([], {}))
 
     def test_unsafe_stops_are_marked_not_resumable(self):

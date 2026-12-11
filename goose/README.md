@@ -25,7 +25,7 @@ Everything Goose needs lives in `goose/`. To move it to another repository:
 
    | File | Change it for each repo? | What it controls |
    | --- | --- | --- |
-   | `project.yml` | **Yes, always** | `context`, `search` and `edit` paths, the Docker `image`, `setup` commands, `focused` and `full` checks, and `agent` (harness, provider, model, key variable, pacing) |
+   | `project.yml` | **Yes, always** | `context`, `search` and `edit` paths, the Docker `image`, `setup` commands, `focused` and `full` checks, the optional `targeted` test command, and `agent` (harness, provider, model, key variable, pacing) |
    | `prompts/*.md` | Optional | Stage guidance. Add repo-specific rules here, or list an `AGENTS.md` in `context` |
    | `flow.yml` | Optional | Which planning stages run, their order, and their roles |
    | `install/goose.yml` | Only to pin a different harness version | The Actions workflow; `setup.sh` copies it to `.github/workflows/` |
@@ -61,6 +61,28 @@ The pipeline only calls `agent(stage, packet)` and receives one JSON object. Pro
 
 Earlier versions read the secret `GOOSE_GEMINI_FREE_API_KEY`. The workflow still falls back to it when `GOOSE_MODEL_API_KEY` is not set.
 
+## How the agent implements a change
+
+Implementation and repair are agent sessions, like a developer working in an IDE. Everything else is a fixed step.
+
+| Step | Kind | What happens |
+| --- | --- | --- |
+| Context | fixed | Collect tracked excerpts for the task |
+| Planning stages (`flow.yml`) | model, no tools | Each stage returns a validated JSON handoff |
+| Implementation | **agent session** | Explore, write a failing test, fix, run tests, iterate |
+| Scope and syntax validation | fixed | The candidate must stay in `edit` scope, change at most 6 files, contain no credentials, and parse |
+| Change review | model, no tools | Independent review of the actual diff |
+| Verification | fixed | `focused` and `full` checks on a clean snapshot in an isolated container |
+| Repair 1 and 2 | **agent session** | Same loop, given the failures and review findings |
+| Publication | fixed | A fresh job verifies the tested bytes and opens the draft |
+
+A session's only tools come from `runner/tools.py`, an MCP server the harness starts:
+- `list_files`, `search` and `read_file`, which shows line numbers.
+- `replace_in_file` and `create_file`. These enforce the edit scope and the six-file budget. Each reply shows the edited region and, for Python files, a syntax check. When an anchor is missing, the reply names the closest line.
+- `run_tests`, at most six runs per session. With `paths` such as `tests/test_x.py::test_name`, it runs those through the `targeted` command; without paths, it runs the `focused` checks.
+
+There is no shell. Tests run in the same network-free, read-only, credential-free container as verification. The files the session leaves are the candidate, even if its final message is malformed or it reaches its 40-turn or 15-minute limit. One workspace persists for the run, so each repair continues from the previous files. The tool server waits at least 4 seconds between tool replies, which keeps a session under free-tier request limits. The dashboard shows each tool action as it happens.
+
 ## Change the flow
 
 `flow.yml` lists the planning stages in order. Each stage has an `id`, a dashboard `label` and an optional `group`; consecutive stages in the same group are boxed together on the dashboard. Three roles tie planning to editing:
@@ -73,7 +95,7 @@ Earlier versions read the secret `GOOSE_GEMINI_FREE_API_KEY`. The workflow still
 - **Edit a stage:** change its prompt file. Prompts must stay under 6,000 characters and must not contain `{{`, `{%` or `{#`; the tests enforce both.
 - **Remove or reorder stages:** change `plan`, and keep the roles pointing at stages that still exist. `setup.sh` and the tests reject a flow whose stage has no prompt, whose id is reserved, or whose roles name a missing stage.
 
-Every planning stage returns the same JSON handoff: `status`, 1 to 4 `points` and up to 6 cited `paths`. A status other than `ok` stops the run with a checkpoint. The steps after planning are fixed, because the runner's safety guarantees depend on them: edit, change review, isolated verification, at most two repairs, then publication. Only their prompts (`edit.md`, `repair.md`, `change-review.md`) can change.
+Every planning stage returns the same JSON handoff: `status`, 1 to 4 `points` and up to 6 cited `paths`. A status other than `ok` stops the run with a checkpoint. The steps after planning are fixed, because the runner's safety guarantees depend on them: edit, change review, isolated verification, at most two repairs, then publication. Only their prompts (`edit.md`, `repair.md`, `change-review.md`) and the session tools can change.
 
 ## Folder layout
 
@@ -90,6 +112,7 @@ goose/
 │   ├── action.yml, relay.mjs, package*.json   local action that streams redacted progress
 │   ├── pipeline.py  plan, edit, review and verify, plus checkpoints
 │   ├── agents.py    harness adapters: Goose and Claude Code
+│   ├── tools.py     MCP server with the editor tools for implement and repair sessions
 │   ├── publish.py   project.yml validation; revalidates the tested candidate and opens the draft
 │   └── progress.py  flow loading, event schema, redaction, retry budget and task-text rules
 ├── dashboard/       local viewer: server.py, index.html, app.js

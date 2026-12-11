@@ -61,6 +61,10 @@ class ClaudeCodeTests(unittest.TestCase):
         error, _ = self.call(auth)
         self.assertIsInstance(error, Refusal)
         self.assertIn("authentication", str(error))
+        from goose.runner.agents import provider_error
+
+        gemini = b"Request failed: Bad request (400): API key not valid. Please pass a valid API key."
+        self.assertIn("authentication", provider_error(gemini))
 
 
 class GooseRecipeTests(unittest.TestCase):
