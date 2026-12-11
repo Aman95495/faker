@@ -15,6 +15,7 @@ import uuid
 
 from pathlib import Path
 
+from progress import RepairableFormat, TransientError, bounded, emit, safe_text
 from publish import HERE, MAX_FILES, SECRET, BaseTree, Refusal, allowed_path, config, git, matches, result_manifest
 
 PLAN_STAGES = (
@@ -44,7 +45,7 @@ class InvalidAnswer(Exception):
     pass
 
 
-class MalformedObservations(InvalidAnswer):
+class MalformedObservations(InvalidAnswer, RepairableFormat):
     """An otherwise validated OK handoff has a repairable points format."""
 
 
@@ -118,6 +119,10 @@ def provider_error(stderr, state):
             "Gemini authentication or project permissions",
         ),
         (rb"\b(?:http|status(?: code)?)\D{0,8}(500|502|503|504)\b|service unavailable", "Gemini service error"),
+        (
+            rb"connection reset|connection refused|temporary failure in name resolution|connection timed out",
+            "Gemini transport error",
+        ),
     ):
         if re.search(pattern, tail, re.I):
             return error
@@ -188,48 +193,53 @@ class Goose:
                 GOOSE_MAX_TOKENS="4096" if editing else "1000",
                 GOOGLE_API_KEY=self.key,
             )
-            for retry in range(2):
-                state = stage_dir / f"state-{retry}"
-                env["XDG_STATE_HOME"] = str(state)
-                time.sleep(max(0, self.next_call - time.monotonic()))
-                self.next_call = time.monotonic() + 40
-                log("stage", f"{stage} started")
+            state = stage_dir / "state"
+            env["XDG_STATE_HOME"] = str(state)
+            time.sleep(max(0, self.next_call - time.monotonic()))
+            self.next_call = time.monotonic() + 40
+            log("stage", f"{stage} started")
+            try:
+                run = subprocess.run(
+                    [
+                        str(self.tools / "goose-bin/goose"),
+                        "run",
+                        "--recipe",
+                        str(recipe),
+                        "--no-session",
+                        "--quiet",
+                        "--output-format",
+                        "json",
+                        "--max-turns",
+                        "3",
+                    ],
+                    cwd=evidence_dir,
+                    env=env,
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    timeout=115,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired as exc:
+                problem = provider_error(exc.stderr, state)
+                if problem and "authentication" in problem:
+                    raise Refusal(problem) from None
+                raise TransientError(problem or f"{stage} timed out", delay=60) from None
+            if run.returncode == 0:
                 try:
-                    run = subprocess.run(
-                        [
-                            str(self.tools / "goose-bin/goose"),
-                            "run",
-                            "--recipe",
-                            str(recipe),
-                            "--no-session",
-                            "--quiet",
-                            "--output-format",
-                            "json",
-                            "--max-turns",
-                            "3",
-                        ],
-                        cwd=evidence_dir,
-                        env=env,
-                        stdin=subprocess.DEVNULL,
-                        capture_output=True,
-                        timeout=115,
-                        check=False,
-                    )
-                except subprocess.TimeoutExpired as exc:
-                    raise Refusal(provider_error(exc.stderr, state) or f"{stage} timed out.") from None
-                if run.returncode == 0:
-                    try:
-                        return answer(run.stdout)
-                    except (KeyError, TypeError, ValueError, InvalidAnswer):
-                        pass
-                problem = provider_error(run.stderr, state)
-                if problem and ("quota" in problem or "service" in problem) and not retry:
-                    log("stage", f"{stage}: {problem}; one retry in at least 60 seconds")
-                    self.next_call = time.monotonic() + 60
-                    continue
-                if problem or run.returncode:
-                    raise Refusal(problem or f"Goose CLI failed in {stage} (exit {run.returncode}).")
-                raise InvalidAnswer(f"{stage} returned malformed or incomplete JSON.")
+                    return answer(run.stdout)
+                except (KeyError, TypeError, ValueError, InvalidAnswer) as error:
+                    text = run.stdout.decode(errors="replace")
+                    if SECRET.search(text):
+                        raise InvalidAnswer(f"{stage} response contains apparent credentials.") from None
+                    problem = provider_error(run.stderr, state)
+                    if not problem and isinstance(error, (json.JSONDecodeError, KeyError, TypeError)):
+                        raise MalformedObservations(f"{stage} did not produce a valid JSON object.") from None
+            problem = provider_error(run.stderr, state)
+            if problem and any(kind in problem for kind in ("quota", "service", "transport")):
+                raise TransientError(problem, delay=60)
+            if problem or run.returncode:
+                raise Refusal(problem or f"Goose CLI failed in {stage} (exit {run.returncode}).")
+            raise InvalidAnswer(f"{stage} returned malformed or incomplete JSON.")
 
 
 def observations_error(points):
@@ -273,25 +283,33 @@ def handoff(result, evidence):
 
 def edit_result(result, current, tree, settings):
     if not isinstance(result, dict) or result.keys() != {"status", "edits"} or not isinstance(result["edits"], list):
-        raise InvalidAnswer("Invalid edit response.")
+        raise Refusal("Invalid edit response envelope.")
+    if SECRET.search(json.dumps(result, ensure_ascii=False)):
+        raise Refusal("Edit response contains apparent credentials.")
     status = result["status"]
     if status in ("needs_clarification", "no_change") and not result["edits"]:
         return status, current
-    if status != "ok" or not 1 <= len(result["edits"]) <= MAX_FILES:
-        raise InvalidAnswer("Invalid edit status or count.")
+    if status != "ok":
+        raise Refusal("Invalid edit status.")
+    for edit in result["edits"]:
+        if (
+            not isinstance(edit, dict)
+            or not allowed_path(edit.get("path"))
+            or not matches(edit["path"], settings["edit"])
+        ):
+            raise Refusal("Goose proposed a protected or out-of-scope path.")
+    if not 1 <= len(result["edits"]) <= MAX_FILES:
+        raise MalformedObservations("An OK edit must include one to six replacements.")
     files = current.copy()
     for edit in result["edits"]:
-        if not isinstance(edit, dict) or edit.keys() != {"path", "old", "new"}:
-            raise InvalidAnswer("Invalid edit shape.")
+        if edit.keys() != {"path", "old", "new"}:
+            raise MalformedObservations("Each edit must provide path, old, and new fields.")
         path, old, new = edit["path"], edit["old"], edit["new"]
         if (
-            not isinstance(path, str)
-            or any(value is not None and (not isinstance(value, str) or len(value) > 5000) for value in (old, new))
+            any(value is not None and (not isinstance(value, str) or len(value) > 5000) for value in (old, new))
             or old == new
         ):
-            raise InvalidAnswer("Invalid edit fields.")
-        if not allowed_path(path) or not matches(path, settings["edit"]):
-            raise Refusal("Goose proposed a protected or out-of-scope path.")
+            raise MalformedObservations("Edit fields must describe a real replacement using bounded strings or null.")
         original = tree.text(path)
         text = files.get(path, original)
         if old is None and text is None:
@@ -369,7 +387,11 @@ def docker(*args, timeout=180):
         return subprocess.run(
             ["docker", *args], check=True, timeout=timeout, capture_output=True, text=True
         ).stdout.strip()
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+    except subprocess.TimeoutExpired:
+        raise TransientError(f"Docker {args[0]} timed out") from None
+    except subprocess.CalledProcessError as exc:
+        if re.search(r"connection reset|TLS handshake timeout|temporary failure|\b50[0234]\b", exc.stderr or "", re.I):
+            raise TransientError(f"Docker {args[0]} had a transport error") from None
         raise Refusal(f"Docker infrastructure or dependency setup failed ({args[0]}).") from exc
 
 
@@ -388,7 +410,7 @@ class Checks:
             docker("pull", self.image)
             self.ready = True
             return
-        source = self.temp / "setup-source"
+        source = self.temp / f"setup-source-{uuid.uuid4().hex}"
         snapshot(self.tree, source)
         self.container = docker(
             "create",
@@ -417,7 +439,7 @@ class Checks:
                 subprocess.run(["docker", *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
 
     def __call__(self, files, attempt):
-        source = self.temp / f"attempt-{attempt}"
+        source = self.temp / f"attempt-{attempt}-{uuid.uuid4().hex}"
         snapshot(self.tree, source)
         for path, value in files.items():
             target = source / path
@@ -499,12 +521,14 @@ class Checks:
                 subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=20)
                 process.kill()
                 process.wait()
-                raise Refusal(f"{label} timed out in its test container.") from None
+                raise TransientError(f"{label} timed out in its test container") from None
             finally:
                 reader.join()
-        if status < 0 or status >= 125:
-            raise Refusal(f"{label} had a container or command infrastructure error (exit {status}).")
-        details = SECRET.sub("[redacted]", tail.decode(errors="replace"))
+        if status in (125, 137, 143) or status < 0:
+            raise TransientError(f"{label} was interrupted by its container (exit {status})")
+        if status >= 126:
+            raise Refusal(f"{label} could not run its configured command (exit {status}).")
+        details = safe_text(tail.decode(errors="replace"), 18_000)
         details = "".join(char if char.isprintable() or char == "\n" else " " for char in details)
         for line in details.splitlines()[-18:]:
             print(f"  | {line[:400]}", flush=True)
@@ -513,8 +537,59 @@ class Checks:
         return verdict, details
 
 
+def model_stage(display, stage, packet, ask, validate):
+    instructions = (HERE / "prompts" / f"{stage}.md").read_text(encoding="utf-8")
+    contract = EDIT_CONTRACT if stage in ("edit", "repair") else HANDOFF_CONTRACT
+    details = [("Task and stage instructions", packet["task"] + "\n\n" + instructions + "\n\n" + contract)]
+    if stage == "context":
+        excerpts = "\n\n".join(f"{path}\n{text}" for path, text in packet["evidence"].items())
+        details.append(("Public repository excerpts", excerpts))
+    else:
+        details.append(("Context paths", "\n".join(packet["evidence"])))
+        if packet["handoffs"]:
+            details.append(("Validated handoffs sent as context", json.dumps(packet["handoffs"], indent=2)))
+    if "editable" in packet or "diff" in packet:
+        evidence = packet.get("editable", {})
+        changes = [line for line in packet.get("diff", "").splitlines() if line.startswith(("--- ", "+++ ", "@@ "))]
+        feedback = {
+            "changed locations": changes,
+            "test feedback": packet.get("failed_checks", {}),
+            "review feedback": packet.get("review", []),
+        }
+        description = (
+            json.dumps(feedback, indent=2) + "\n\nSelected editable evidence:\n" + json.dumps(evidence, indent=2)
+        )
+        details.append(("Edit evidence and feedback", description))
+    emit(display, "active", "Preparing the model request", details)
+
+    def invoke(correction):
+        request = dict(packet, schema_repair=correction) if correction else packet
+        return validate(ask(stage, request))
+
+    try:
+        return bounded(display, invoke)
+    except (Refusal, InvalidAnswer, TransientError) as error:
+        emit(display, "failed", str(error))
+        raise
+
+
+def finish_handoff(stage, result):
+    status = {"ok": "succeeded", "needs_clarification": "clarification", "revise": "stopped", "unsafe": "stopped"}
+    emit(
+        stage,
+        status[result["status"]],
+        result["status"].replace("_", " "),
+        [("Validated Gemini response", json.dumps(result, indent=2))],
+    )
+
+
 def pipeline(tree, settings, task, ask, checks):
-    evidence, terms = context(tree, task, settings)
+    emit("context", "active", "Collecting public repository context")
+    try:
+        evidence, terms = context(tree, task, settings)
+    except (OSError, Refusal) as error:
+        emit("context", "failed", str(error))
+        raise
     handoffs = {}
     packet = {
         "task": task,
@@ -524,24 +599,21 @@ def pipeline(tree, settings, task, ask, checks):
         "full": settings["full"],
         "handoffs": handoffs,
     }
-    repair_available = True
     for stage in PLAN_STAGES:
-        try:
-            result = handoff(ask(stage, packet), evidence)
-        except MalformedObservations as error:
-            if not repair_available:
-                raise
-            repair_available = False
-            log("stage", f"{stage}: {error} Trying one schema repair.")
-            result = handoff(ask(stage, dict(packet, schema_repair=str(error))), evidence)
+        result = model_stage(stage, stage, packet, ask, lambda reply: handoff(reply, evidence))
         handoffs[stage] = result
-        log("stage", f"{stage} {result['status']} {json.dumps(result, ensure_ascii=True)}")
+        finish_handoff(stage, result)
+        log("stage", f"{stage} {result['status']} {safe_text(json.dumps(result, ensure_ascii=True), 3200)}")
         if result["status"] != "ok":
             return None, f"plan {result['status']}"
     chosen = handoffs.get("surgical-changes", {}).get("paths", [])
     history, files, failures, feedback = [], {}, {}, []
     for attempt in range(1, 4):
         log("attempt", f"{attempt} of 3")
+        edit = "edit" if attempt == 1 else "repair"
+        edit_step = edit if attempt == 1 else f"repair-{attempt - 1}"
+        review_step = "change-review" if attempt == 1 else f"change-review-{attempt}"
+        verify_step = "verification" if attempt == 1 else f"verification-{attempt}"
         edit_packet = dict(
             packet,
             editable=editing_evidence(tree, settings, evidence, chosen, files, terms),
@@ -550,26 +622,66 @@ def pipeline(tree, settings, task, ask, checks):
             review=feedback,
         )
         try:
-            status, proposed = edit_result(
-                ask("edit" if attempt == 1 else "repair", edit_packet), files, tree, settings
+            status, proposed = model_stage(
+                edit_step, edit, edit_packet, ask, lambda reply: edit_result(reply, files, tree, settings)
             )
+        except MalformedObservations:
+            raise
         except InvalidAnswer as exc:
             feedback = [str(exc)]
             history.append({"attempt": attempt, "review": "invalid", "checks": {}})
+            emit(review_step, "skipped", "No valid candidate to review")
+            emit(verify_step, "skipped", "No valid candidate to verify")
             log("attempt", f"{attempt} invalid: {exc}")
             continue
         if status == "needs_clarification":
+            emit(edit_step, "clarification", "The model asked for clarification")
             return None, "edit needs clarification"
         if not proposed:
+            emit(edit_step, "stopped", "No change proposed")
             return None, "no change"
         files = proposed
+        response = {}
+        for path, replacement in sorted(files.items()):
+            original = tree.text(path)
+            response[path] = {
+                "operation": "delete" if replacement is None else "add" if original is None else "modify",
+                "previous lines": len((original or "").splitlines()),
+                "proposed lines": len((replacement or "").splitlines()),
+            }
+        emit(
+            edit_step,
+            "succeeded",
+            "Candidate passed scope validation",
+            [("Validated Gemini edit summary", json.dumps(response, indent=2))],
+        )
         diff = candidate_diff(tree, files)
-        review = handoff(ask("change-review", dict(packet, diff=diff)), {*evidence, *files})
-        log("stage", f"change-review {review['status']} {json.dumps(review, ensure_ascii=True)}")
+        review = model_stage(
+            review_step,
+            "change-review",
+            dict(packet, diff=diff),
+            ask,
+            lambda reply: handoff(reply, {*evidence, *files}),
+        )
+        finish_handoff(review_step, review)
+        log("stage", f"change-review {review['status']} {safe_text(json.dumps(review, ensure_ascii=True), 3200)}")
         if review["status"] in ("unsafe", "needs_clarification"):
             return None, f"change review {review['status']}"
         feedback = review["points"]
-        results, failures = checks(files, attempt)
+        try:
+            results, failures = bounded(verify_step, lambda _: checks(files, attempt))
+        except (Refusal, OSError, TransientError) as error:
+            emit(verify_step, "failed", str(error))
+            raise
+        verification = [("Check results", json.dumps(results, indent=2))]
+        if failures:
+            verification.append(("Redacted failed checks", json.dumps(failures, indent=2)))
+        emit(
+            verify_step,
+            "failed" if failures else "succeeded",
+            "Project checks failed" if failures else "Project checks passed",
+            verification,
+        )
         history.append({"attempt": attempt, "review": review["status"], "checks": results})
         if review["status"] == "ok" and not failures:
             return {"base": tree.sha, "files": files, "history": history, "outcome": "passed"}, "passed"
@@ -594,6 +706,8 @@ def main():
 
         def run_checks(files, attempt):
             if not checks.ready:
+                if checks.container or checks.local_image:
+                    checks.close()
                 checks.prepare()
             return checks(files, attempt)
 
@@ -611,11 +725,13 @@ def main():
         print(f"candidate_sha256={digest}", file=outputs)
         print(f"publish={'true' if result else 'false'}", file=outputs)
         print(f"tests_failing={'true' if outcome == 'tests_failing' else 'false'}", file=outputs)
+    if result is None:
+        emit("publish", "skipped", outcome)
     log("outcome", outcome)
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (InvalidAnswer, Refusal, OSError, ValueError, subprocess.CalledProcessError) as error:
+    except (InvalidAnswer, Refusal, TransientError, OSError, ValueError, subprocess.CalledProcessError) as error:
         raise SystemExit(f"Goose error: {error}") from None

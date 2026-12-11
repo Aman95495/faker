@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Goose run dashboard</title>
+<style>
+  :root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; color: #e4eeed; background: #11191c; }
+  body { max-width: 58rem; margin: auto; padding: 2rem clamp(1rem, 4vw, 3rem) 4rem; }
+  h1 { font-size: clamp(1.7rem, 4vw, 2.5rem); margin: 0; }
+  p { margin: .4rem 0; }
+  a { color: #9bdacb; text-underline-offset: .2em; }
+  .summary { margin-bottom: 1.5rem; }
+  nav, #jobs { display: flex; flex-wrap: wrap; gap: .4rem 1rem; margin: .6rem 0; }
+  ol { list-style: none; padding: 0; display: grid; gap: .4rem; }
+  li { border: 1px solid #35494a; border-radius: .55rem; background: #192426; }
+  button { width: 100%; border: 0; border-radius: .55rem; display: grid; gap: .7rem; grid-template-columns: 1rem 1fr auto;
+    align-items: center; text-align: left; padding: .65rem .8rem; color: inherit; background: transparent; font: inherit; cursor: pointer; }
+  button:disabled { cursor: default; }
+  button[data-state="upcoming"] { color: #a5b7b8; }
+  button:focus-visible, a:focus-visible { outline: 2px solid #8ce3cf; outline-offset: 2px; }
+  button:not(:disabled):hover { background: #253738; }
+  .stage-status { font-size: .85rem; color: #b8c9c9; text-align: right; }
+  .mark { font-weight: bold; text-align: center; }
+  [data-state="succeeded"] .mark { color: #92e5be; }
+  [data-state="failed"] .mark, [data-state="stopped"] .mark { color: #ffa8a3; }
+  [data-state="clarification"] .mark, [data-state="retrying"] .stage-status { color: #ffcf85; }
+  [data-state="active"] .mark, [data-state="retrying"] .mark {
+    width: .72rem; height: .72rem; border: 2px solid #547071; border-top-color: #9beed5; border-radius: 50%;
+    animation: spin .85s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .mark { animation: none !important; } }
+  .detail { padding: .1rem .85rem .8rem 2.5rem; border-top: 1px solid #35494a; }
+  .detail h3 { font-size: .9rem; margin: .7rem 0 .2rem; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 25rem; overflow: auto; margin: .25rem 0;
+    background: #101819; border-radius: .4rem; padding: .55rem; }
+  .muted { color: #b8c9c9; font-size: .88rem; }
+</style>
+<script defer src="app.js"></script>
+<main>
+  <header class="summary">
+    <h1>Goose run</h1>
+    <p id="task"></p>
+    <p id="run-status" role="status">Waiting for GitHub Actions</p>
+    <nav aria-label="Run links" id="links"></nav>
+    <div id="jobs" aria-label="GitHub jobs"></div>
+    <p id="notice" class="muted">Waiting for the first cloud progress batch.</p>
+  </header>
+  <ol aria-label="Goose stages"><!-- stages --></ol>
+</main>
+</html>

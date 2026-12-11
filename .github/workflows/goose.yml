@@ -61,12 +61,19 @@ jobs:
           "$RUNNER_TEMP/goose-bin/goose" --version
           npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/goose-tools" \
             @modelcontextprotocol/server-filesystem@2.4.2
+      - name: Install the pinned progress uploader
+        run: |
+          mkdir -p "$RUNNER_TEMP/goose-progress-deps"
+          cp goose/package*.json "$RUNNER_TEMP/goose-progress-deps/"
+          npm ci --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/goose-progress-deps"
       - name: Run staged Goose and isolated checks
         id: pipeline
+        uses: ./goose
+        with:
+          phase: work
         env:
           GOOSE_TASK: ${{ inputs.task }}
           GOOGLE_API_KEY: ${{ secrets.GOOSE_GEMINI_FREE_API_KEY }}
-        run: python3 -B goose/pipeline.py project-base "$RUNNER_TEMP/goose-candidate.json"
       - name: Upload tested candidate
         if: steps.pipeline.outputs.publish == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -101,12 +108,18 @@ jobs:
         with:
           name: ${{ needs.work.outputs.artifact }}
           path: ${{ runner.temp }}/goose-artifact
+      - name: Install the pinned progress uploader
+        run: |
+          mkdir -p "$RUNNER_TEMP/goose-progress-deps"
+          cp goose/package*.json "$RUNNER_TEMP/goose-progress-deps/"
+          npm ci --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/goose-progress-deps"
       - name: Validate candidate bytes and publish without executing them
+        uses: ./goose
+        with:
+          phase: publish
         env:
           GH_TOKEN: ${{ github.token }}
           TESTED_DIGEST: ${{ needs.work.outputs.digest }}
-        run: |
-          python3 -B goose/publish.py project-base "$RUNNER_TEMP/goose-artifact/goose-candidate.json" "$TESTED_DIGEST"
       - name: Report failing checks after preserving the reviewed draft
         if: needs.work.outputs.tests_failing == 'true'
         run: |

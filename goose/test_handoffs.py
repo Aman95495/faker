@@ -46,14 +46,19 @@ class PlanningHandoffTests(unittest.TestCase):
                 self.assertEqual(retry_data["evidence"], EVIDENCE)
                 self.assertNotIn("schema_repair", next_stage.args[1])
 
-    def test_only_one_schema_repair_in_a_run(self):
+    def test_only_one_schema_repair_per_stage(self):
         invalid = dict(VALID, points=["x" * 281])
-        for replies in ([invalid, invalid], [invalid, VALID, invalid]):
+        for replies in ([invalid, invalid], [invalid, VALID, invalid, invalid]):
             with self.subTest(attempts=len(replies)):
                 ask = Mock(side_effect=replies)
                 with self.assertRaisesRegex(MalformedObservations, "at most 280"):
                     self.run_pipeline(ask)
                 self.assertEqual(ask.call_count, len(replies))
+
+    def test_a_schema_repair_failure_classification_reaches_the_same_stage(self):
+        ask = Mock(side_effect=[MalformedObservations("invalid JSON"), VALID, dict(VALID, status="unsafe")])
+        self.assertEqual(self.run_pipeline(ask), (None, "plan unsafe"))
+        self.assertEqual(ask.call_args_list[1].args[1]["schema_repair"], "invalid JSON")
 
     def test_trust_failures_are_never_retried(self):
         cases = (
