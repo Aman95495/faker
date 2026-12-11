@@ -17,7 +17,6 @@ real = subprocess.run
 
 def observed(cmd, **kwargs):
     cmd = list(cmd)
-    cmd[cmd.index("--max-turns") + 1] = "5"
     result = real(cmd, **kwargs)
     state = Path(kwargs["env"]["XDG_STATE_HOME"])
     raw = result.stderr + b"\n" + result.stdout
