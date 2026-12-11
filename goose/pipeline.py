@@ -99,7 +99,7 @@ def answer(output):
             text = "".join(part["text"] for part in message["content"] if part["type"] == "text").strip()
             if text:
                 return json.loads(re.sub(r"^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$", "", text))
-    raise InvalidAnswer("Goose returned no assistant answer.")
+    raise MalformedObservations("Goose returned no assistant answer.")
 
 
 def provider_error(stderr, state):
@@ -150,9 +150,9 @@ class Goose:
             packet_path = evidence_dir / "packet.json"
             packet_path.write_text(json.dumps(packet, ensure_ascii=False), encoding="utf-8")
             if "schema_repair" in packet:
+                guidance += " The schema_repair field gives a format correction. Regenerate from the evidence."
                 guidance += (
-                    " The schema_repair field gives a format correction. Regenerate the answer from the evidence "
-                    "and keep each point under 200 characters."
+                    " Return only the bounded edit fields." if editing else " Keep each point under 200 characters."
                 )
             recipe = stage_dir / "recipe.json"
             recipe.write_text(
@@ -230,9 +230,13 @@ class Goose:
                 except (KeyError, TypeError, ValueError, InvalidAnswer) as error:
                     text = run.stdout.decode(errors="replace")
                     if SECRET.search(text):
-                        raise InvalidAnswer(f"{stage} response contains apparent credentials.") from None
+                        raise Refusal(f"{stage} response contains apparent credentials.") from None
+                    if re.search(r'\\?"status\\?"\s*:\s*\\?"(?:unsafe|needs_clarification|revise)\\?"', text):
+                        raise Refusal(f"{stage} returned a malformed stop or review verdict.") from None
                     problem = provider_error(run.stderr, state)
-                    if not problem and isinstance(error, (json.JSONDecodeError, KeyError, TypeError)):
+                    if not problem and isinstance(
+                        error, (json.JSONDecodeError, KeyError, TypeError, MalformedObservations)
+                    ):
                         raise MalformedObservations(f"{stage} did not produce a valid JSON object.") from None
             problem = provider_error(run.stderr, state)
             if problem and any(kind in problem for kind in ("quota", "service", "transport")):
@@ -551,13 +555,18 @@ def model_stage(display, stage, packet, ask, validate):
     if "editable" in packet or "diff" in packet:
         evidence = packet.get("editable", {})
         changes = [line for line in packet.get("diff", "").splitlines() if line.startswith(("--- ", "+++ ", "@@ "))]
+        changed_paths = {line.removeprefix("+++ b/") for line in changes if line.startswith("+++ b/")}
+        public = {
+            path: ["Previously edited candidate excerpt omitted."] if path in changed_paths else excerpts
+            for path, excerpts in evidence.items()
+        }
         feedback = {
             "changed locations": changes,
             "test feedback": packet.get("failed_checks", {}),
             "review feedback": packet.get("review", []),
         }
         description = (
-            json.dumps(feedback, indent=2) + "\n\nSelected editable evidence:\n" + json.dumps(evidence, indent=2)
+            json.dumps(feedback, indent=2) + "\n\nSelected editable evidence:\n" + json.dumps(public, indent=2)
         )
         details.append(("Edit evidence and feedback", description))
     emit(display, "active", "Preparing the model request", details)
@@ -579,7 +588,7 @@ def finish_handoff(stage, result):
         stage,
         status[result["status"]],
         result["status"].replace("_", " "),
-        [("Validated Gemini response", json.dumps(result, indent=2))],
+        [("Validated Gemini response", json.dumps(result, indent=2))] if result["status"] != "unsafe" else (),
     )
 
 
@@ -603,7 +612,7 @@ def pipeline(tree, settings, task, ask, checks):
         result = model_stage(stage, stage, packet, ask, lambda reply: handoff(reply, evidence))
         handoffs[stage] = result
         finish_handoff(stage, result)
-        log("stage", f"{stage} {result['status']} {safe_text(json.dumps(result, ensure_ascii=True), 3200)}")
+        log("stage", f"{stage} {result['status']}")
         if result["status"] != "ok":
             return None, f"plan {result['status']}"
     chosen = handoffs.get("surgical-changes", {}).get("paths", [])
@@ -664,7 +673,7 @@ def pipeline(tree, settings, task, ask, checks):
             lambda reply: handoff(reply, {*evidence, *files}),
         )
         finish_handoff(review_step, review)
-        log("stage", f"change-review {review['status']} {safe_text(json.dumps(review, ensure_ascii=True), 3200)}")
+        log("stage", f"change-review {review['status']}")
         if review["status"] in ("unsafe", "needs_clarification"):
             return None, f"change review {review['status']}"
         feedback = review["points"]

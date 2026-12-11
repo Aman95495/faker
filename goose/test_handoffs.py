@@ -1,12 +1,18 @@
 """Regression coverage for bounded planning handoff repair."""
 
 import io
+import json
+import os
+import subprocess
+import tempfile
 import unittest
 
 from contextlib import redirect_stdout
+from pathlib import Path
 from unittest.mock import Mock, patch
 
-from pipeline import InvalidAnswer, MalformedObservations, pipeline
+from pipeline import Goose, InvalidAnswer, MalformedObservations, model_stage, pipeline
+from publish import Refusal
 
 EVIDENCE = {"README.rst": "Locale names are normalized."}
 SETTINGS = {"edit": ["README.rst"], "focused": [], "full": []}
@@ -80,6 +86,30 @@ class PlanningHandoffTests(unittest.TestCase):
         ask = Mock(return_value=dict(VALID, status="unsafe"))
         self.assertEqual(self.run_pipeline(ask), (None, "plan unsafe"))
         ask.assert_called_once()
+
+    def test_provider_parser_repairs_bad_json_and_stops_for_malformed_unsafe(self):
+        def completed(text):
+            transcript = {
+                "metadata": {"status": "completed"},
+                "messages": [
+                    {"role": "assistant", "content": [{"type": "text", "text": text}]},
+                ],
+            }
+            return subprocess.CompletedProcess([], 0, json.dumps(transcript).encode(), b"")
+
+        packet = {"task": "Public task", "evidence": EVIDENCE, "handoffs": {}}
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, RUNNER_TEMP=temp, GOOGLE_API_KEY="mock"):
+            ask = Goose(Path(temp))
+            with patch("pipeline.time.sleep"), redirect_stdout(io.StringIO()):
+                with patch(
+                    "pipeline.subprocess.run", side_effect=[completed('{"status":'), completed(json.dumps(VALID))]
+                ) as run:
+                    self.assertEqual(model_stage("edit", "edit", packet, ask, lambda reply: reply), VALID)
+                    self.assertEqual(run.call_count, 2)
+                with patch("pipeline.subprocess.run", return_value=completed('{"status":"unsafe",')) as run:
+                    with self.assertRaisesRegex(Refusal, "malformed stop"):
+                        model_stage("edit", "edit", packet, ask, lambda reply: reply)
+                    run.assert_called_once()
 
 
 if __name__ == "__main__":
