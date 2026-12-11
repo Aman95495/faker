@@ -49,6 +49,11 @@ class MalformedObservations(InvalidAnswer, RepairableFormat):
     """An otherwise validated OK handoff has a repairable points format."""
 
 
+def prompt_packet(packet):
+    # These delimiter pairs can occur only inside strings in serialized JSON.
+    return re.sub(r"\{(?=[{%#])", lambda _: r"\u007b", json.dumps(packet, ensure_ascii=False))
+
+
 def log(label, message):
     print(f"Goose {label}: {message}", flush=True)
 
@@ -129,6 +134,77 @@ def provider_error(stderr, state):
     return None
 
 
+def invocation_metrics(result, state, packet):
+    diagnostic = bytearray(result.stderr or b"")
+    for path in (state / "goose/logs/cli").rglob("*.log*"):
+        if path.is_file():
+            with path.open("rb") as stream:
+                stream.seek(max(0, path.stat().st_size - 32_768))
+                diagnostic.extend(stream.read(32_768))
+    report = {
+        "exit": result.returncode,
+        "transcript": "unavailable",
+        "assistant_messages": 0,
+        "text_parts": 0,
+        "tool_requests": 0,
+        "tool_responses": 0,
+        "tools": [],
+        "provider": provider_error(result.stderr, state),
+        "http_codes": sorted(
+            {
+                int(code)
+                for code in re.findall(
+                    rb"(?:HTTP|status(?: code)?)\D{0,10}(400|401|403|404|429|500|502|503|504)\b", diagnostic, re.I
+                )
+            }
+        ),
+        "categories": [
+            label
+            for label, pattern in (
+                ("turn_limit", rb"(?:max(?:imum)?|limit).{0,24}turns|turn.{0,15}limit"),
+                ("template", rb"template (?:error|syntax)|failed to render|undefined variable"),
+                ("filesystem_denial", rb"outside allowed directories|access denied|permission denied"),
+                ("parse", rb"failed to parse|invalid json|deserializ"),
+                ("refusal", rb"refused|blocked by safety|user input is required"),
+            )
+            if re.search(pattern, diagnostic, re.I)
+        ],
+        "packet_bytes": len(json.dumps(packet, ensure_ascii=False).encode()),
+        "evidence_bytes": len(json.dumps(packet.get("evidence", {}), ensure_ascii=False).encode()),
+        "handoff_bytes": len(json.dumps(packet.get("handoffs", {}), ensure_ascii=False).encode()),
+        "editable_bytes": len(json.dumps(packet.get("editable", {}), ensure_ascii=False).encode()),
+        "template_markers": len(re.findall(r"\{[\{%#]", json.dumps(packet, ensure_ascii=False))),
+    }
+    tools = set()
+    try:
+        transcript = json.loads(result.stdout)
+        status = transcript.get("metadata", {}).get("status")
+        report["transcript"] = status if status in ("completed", "error", "failed", "interrupted") else "other"
+        for message in transcript.get("messages", []):
+            assistant = message.get("role") == "assistant"
+            report["assistant_messages"] += int(assistant)
+            for part in message.get("content", []):
+                kind = part.get("type")
+                report["text_parts"] += int(assistant and kind == "text")
+                report["tool_requests"] += int(kind == "toolRequest")
+                report["tool_responses"] += int(kind == "toolResponse")
+                if kind == "toolRequest":
+                    call = part.get("toolCall") or {}
+                    value = call.get("value") or {}
+                    name = value.get("name")
+                    allowed = {
+                        "read_text_file",
+                        "final_output",
+                        "platform__final_output",
+                        "project_evidence__read_text_file",
+                    }
+                    tools.add(name if isinstance(name, str) and name in allowed else "other")
+    except (TypeError, ValueError, AttributeError):
+        pass
+    report["tools"] = sorted(tools)
+    return report
+
+
 class Goose:
     def __init__(self, temp):
         self.temp = temp
@@ -188,7 +264,7 @@ class Goose:
                     + EDIT_CONTRACT
                     + (" The schema_repair field gives a format correction." if "schema_repair" in packet else "")
                     + "\nEvidence packet:\n"
-                    + packet_path.read_text(encoding="utf-8")
+                    + prompt_packet(packet)
                 )
                 recipe.write_text(json.dumps(proposal), encoding="utf-8")
             env = {key: os.environ[key] for key in ("PATH", "HOME")}
@@ -234,6 +310,8 @@ class Goose:
                 if problem and "authentication" in problem:
                     raise Refusal(problem) from None
                 raise TransientError(problem or f"{stage} timed out", delay=60) from None
+            metrics = invocation_metrics(run, state, packet)
+            log("check", f"{stage} invocation {json.dumps(metrics, sort_keys=True)}")
             if run.returncode == 0:
                 try:
                     return answer(run.stdout)
@@ -633,9 +711,15 @@ def pipeline(tree, settings, task, ask, checks):
         edit_step = edit if attempt == 1 else f"repair-{attempt - 1}"
         review_step = "change-review" if attempt == 1 else f"change-review-{attempt}"
         verify_step = "verification" if attempt == 1 else f"verification-{attempt}"
+        editable = editing_evidence(tree, settings, evidence, chosen, files, terms)
+        intended = {*chosen, *files} & editable.keys()
+        if intended:
+            editable = {path: excerpt for path, excerpt in editable.items() if path in intended}
         edit_packet = dict(
             packet,
-            editable=editing_evidence(tree, settings, evidence, chosen, files, terms),
+            evidence={path: excerpt for path, excerpt in evidence.items() if path in chosen and path not in editable},
+            handoffs={stage: handoffs[stage] for stage in ("surgical-changes", "goal-driven-execution", "plan-review")},
+            editable=editable,
             diff=candidate_diff(tree, files) if files else "",
             failed_checks=failures,
             review=feedback,
