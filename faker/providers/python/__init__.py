@@ -170,7 +170,12 @@ class Provider(BaseProvider):
 
         # Make sure at least either left or right is set
         if left_digits is None and right_digits is None:
-            needed_left_digits = max(1, math.ceil(math.log10(max(abs(max_value or 1), abs(min_value or 1)))))
+            # If min_value and max_value are both provided, we can use them to estimate the digits
+            if min_value is not None and max_value is not None:
+                max_abs = max(abs(min_value), abs(max_value))
+                needed_left_digits = max(1, math.ceil(math.log10(max_abs))) if max_abs > 0 else 1
+            else:
+                needed_left_digits = max(1, math.ceil(math.log10(max(abs(max_value or 1), abs(min_value or 1)))))
             right_digits = self.random_int(1, sys.float_info.dig - needed_left_digits)
 
         # If only one side is set, choose #digits for other side
@@ -179,6 +184,16 @@ class Provider(BaseProvider):
                 left_digits = max(1, sys.float_info.dig - right_digits)
             else:
                 right_digits = max(1, sys.float_info.dig - left_digits)
+
+        # If we have min and max, we can generate a float in that range
+        if min_value is not None or max_value is not None:
+            min_value = min_value if min_value is not None else -10000.0
+            max_value = max_value if max_value is not None else 10000.0
+            result = self.random.uniform(float(min_value), float(max_value))
+            # Apply rounding if requested
+            if right_digits is not None:
+                result = round(result, right_digits)
+            return result
 
         # Make sure we don't ask for too many digits!
         if left_digits + right_digits > sys.float_info.dig:
