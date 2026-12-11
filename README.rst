@@ -136,6 +136,15 @@ default LCID string for US english, ie: ``en_US``.
     # 'Eustachio Messina'
     # 'Dott. Violante Lombardo'
     # 'Sig. Alighieri Monti'
+
+You can also provide locales using hyphens (e.g., ``'en-US'``), which
+will be normalized to the internal underscore format (e.g., ``'en_US'``):
+
+.. code:: python
+
+    fake = Faker('en-US')
+    print(fake.locales)
+    # ['en_US']
     # 'Costanzo Costa'
     # 'Nazzareno Barbieri'
     # 'Max Coppola'
