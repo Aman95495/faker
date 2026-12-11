@@ -16,6 +16,8 @@ evidence, terms = p.context(tree, task, settings)
 real = subprocess.run
 
 def observed(cmd, **kwargs):
+    cmd = list(cmd)
+    cmd[cmd.index("--max-turns") + 1] = "5"
     result = real(cmd, **kwargs)
     state = Path(kwargs["env"]["XDG_STATE_HOME"])
     raw = result.stderr + b"\n" + result.stdout
@@ -25,7 +27,7 @@ def observed(cmd, **kwargs):
     kinds = {
         "tool_configuration": rb"invalid tool|tool.*not found|unknown tool|tool registration|tool.*schema",
         "invalid_argument": rb"INVALID_ARGUMENT|status(?: code)?[ :=]+400|HTTP 400",
-        "turn_limit": rb"max(?:imum)? turns|turn limit",
+        "turn_limit": rb"max(?:imum)? (?:number of )?turns|turn.{0,12}limit|too many turns",
         "token_limit": rb"MAX_TOKENS|token limit|exceeded.*tokens",
         "filesystem_denial": rb"outside allowed directories|access denied|permission denied",
         "stream_error": rb"error.*stream|stream.*error|unexpected eof",
@@ -37,7 +39,7 @@ def observed(cmd, **kwargs):
     try:
         transcript = json.loads(result.stdout)
         value = transcript.get("metadata", {}).get("status")
-        status = value if value in ("completed", "failed", "in_progress", "cancelled", "interrupted") else "other"
+        status = value if value in ("completed", "error", "failed", "in_progress", "cancelled", "interrupted") else "other"
         for m in transcript.get("messages", []):
             assistant += m.get("role") == "assistant"
             for part in m.get("content", []):
@@ -52,7 +54,7 @@ def observed(cmd, **kwargs):
 
 with tempfile.TemporaryDirectory() as temp:
     call = p.Goose(Path(temp))
-    for light in (False, True):
+    for light in (False,):
         scope = {"README.rst": evidence["README.rst"]} if light else evidence
         handoffs = {} if light else {key: {"status":"ok","points":["Update Localization only; preserve seeding."],"paths":["README.rst"]} for key in p.PLAN_STAGES}
         packet = dict(task=task, evidence=scope, edit_scope=settings["edit"], focused=settings["focused"],
