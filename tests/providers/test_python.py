@@ -392,6 +392,31 @@ class TestPyfloat(unittest.TestCase):
 
         self.assertIsInstance(result, float)
 
+    def test_pyfloat_negative_range_support(self):
+        Faker.seed(0)
+        results = [self.fake.pyfloat(min_value=-1, max_value=1) for _ in range(100)]
+        self.assertTrue(any(x < 0 for x in results), f"Expected at least one negative value, but got {results}")
+        self.assertTrue(any(x > 0 for x in results), f"Expected at least one positive value, but got {results}")
+
+    def test_pyfloat_positive_incompatible_with_negative_min_value(self):
+        with self.assertRaises(ValueError):
+            self.fake.pyfloat(min_value=-1, max_value=1, positive=True)
+
+    def test_pyfloat_positive_with_valid_range(self):
+        result = self.fake.pyfloat(min_value=0.1, max_value=1, positive=True)
+        self.assertGreaterEqual(result, 0.1)
+        self.assertLessEqual(result, 1)
+
+    def test_pyfloat_uniform_range_respects_bounds(self):
+        Faker.seed(0)
+        # Test a range that would have been tricky before
+        min_v = -0.5
+        max_v = 0.5
+        results = [self.fake.pyfloat(min_value=min_v, max_value=max_v) for _ in range(100)]
+        for r in results:
+            self.assertGreaterEqual(r, min_v)
+            self.assertLessEqual(r, max_v)
+
     def test_left_digits(self):
         expected_left_digits = 10
 
