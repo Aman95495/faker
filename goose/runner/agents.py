@@ -1,7 +1,7 @@
 """Model harness adapters.
 
 The pipeline only calls ``agent(stage, packet)`` and receives one parsed JSON object. An adapter runs one isolated,
-tool-less (or read-only) harness invocation per call. To add a harness, subclass Agent, implement run() and reply(),
+tool-less harness invocation per call. To add a harness, subclass Agent, implement run() and reply(),
 register it in HARNESSES and add its install step to goose/install/goose.yml.
 """
 
@@ -208,29 +208,15 @@ class Agent:
 
 
 class GooseAgent(Agent):
-    """Block's Goose CLI with any Goose provider. Planning stages read the packet through a read-only file tool."""
+    """Block's Goose CLI with any Goose provider, run without tools."""
 
     name = "goose"
 
     def run(self, stage_dir, stage, packet):
+        # The packet is embedded, so the model has no tools and cannot loop on reads until the turn limit.
         evidence_dir = stage_dir / "evidence"
         evidence_dir.mkdir()
-        if stage in EDITING:
-            prompt, extensions = self.embedded(stage, packet), []
-        else:
-            packet_path = evidence_dir / "packet.json"
-            packet_path.write_text(json.dumps(packet, ensure_ascii=False), encoding="utf-8")
-            prompt = f"Read {packet_path} once with read_text_file. {PACKET_GUIDE} {self.instructions(stage, packet)}"
-            extensions = [
-                {
-                    "type": "stdio",
-                    "name": "project_evidence",
-                    "cmd": str(self.tools / "goose-tools/node_modules/.bin/mcp-server-filesystem"),
-                    "args": [str(evidence_dir)],
-                    "available_tools": ["read_text_file"],
-                    "timeout": 15,
-                }
-            ]
+        prompt, extensions = self.embedded(stage, packet), []
         recipe = stage_dir / "recipe.json"
         recipe.write_text(
             json.dumps(
