@@ -540,8 +540,11 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
         )
         try:
             reply = model_stage(edit_step, edit, session_packet, ask, session_result, workspace=workspace)
-        except InvalidAnswer as exc:
-            # The final message was unusable; the files the session left still count below.
+        except (InvalidAnswer, TransientError) as exc:
+            # An unusable final message or a provider outage after the retries: the files the session left still
+            # count below. With no files there is nothing to judge, so a provider outage still ends the run.
+            if isinstance(exc, TransientError) and not workspace.collect()[0]:
+                raise
             reply = {"status": "ok", "points": [], "error": str(exc)[:280]}
         if reply["status"] == "needs_clarification":
             emit(edit_step, "clarification", "needs clarification: " + " ".join(reply["points"]))

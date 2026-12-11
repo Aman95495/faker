@@ -67,7 +67,7 @@ TOOLS = [
     },
     {
         "name": "create_file",
-        "description": "Create a new file inside the edit scope.",
+        "description": "Create a new file inside the edit scope, or rewrite a file you created earlier in this run.",
         "inputSchema": {
             "type": "object",
             "properties": {"path": {"type": "string"}, "content": {"type": "string"}},
@@ -231,10 +231,11 @@ class Workspace:
 
     def create_file(self, path, content):
         self.writable(path)
-        if self.resolve(path).exists():
+        if self.resolve(path).exists() and path not in self.created:
             raise ToolError(f"{path} already exists. Use replace_in_file to change it.")
-        self.created.append(path)
-        return f"Created {path}. " + self.save(path, content)
+        if path not in self.created:
+            self.created.append(path)
+        return f"Wrote {path}. " + self.save(path, content)
 
     def delete_file(self, path):
         if path not in self.created or not self.resolve(path).is_file():

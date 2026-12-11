@@ -63,12 +63,14 @@ class WorkspaceToolTests(unittest.TestCase):
         self.assertIn("outside the edit scope", self.call("create_file", path="docs/x.md", content="x"))
         self.assertIn("already exists", self.call("create_file", path="faker/a.py", content="x"))
         for index in range(6):
-            self.assertIn("Created", self.call("create_file", path=f"faker/n{index}.py", content="x = 1\n"))
+            self.assertIn("Wrote", self.call("create_file", path=f"faker/n{index}.py", content="x = 1\n"))
         self.assertIn("at most 6 files", self.call("create_file", path="faker/n6.py", content="x = 1\n"))
 
     def test_only_files_created_in_the_run_can_be_deleted(self):
         self.assertIn("Only files created", self.call("delete_file", path="faker/a.py"))
         self.call("create_file", path="faker/scratch.py", content="x = 1\n")
+        self.assertIn("Wrote", self.call("create_file", path="faker/scratch.py", content="x = 2\n"))
+        self.assertEqual((self.workspace.root / "faker/scratch.py").read_text(), "x = 2\n")
         self.assertEqual(self.call("delete_file", path="faker/scratch.py"), "Deleted faker/scratch.py.")
         self.assertFalse((self.workspace.root / "faker/scratch.py").exists())
         self.assertEqual(json.loads(self.workspace.state.read_text())["changed"], [])
@@ -173,6 +175,15 @@ class SessionLoopTests(unittest.TestCase):
         repair = ask.call_args_list[len(PLAN_STAGES) + 1]
         self.assertEqual(repair.args[0], "repair")
         self.assertIn("left no valid change", repair.args[1]["review"][0])
+
+    def test_a_provider_outage_mid_session_still_hands_over_the_files(self):
+        from goose.runner.progress import TransientError
+
+        fixed = {"faker/a.py": SOURCE.replace("return x", "return -x")}
+        ask = Mock(side_effect=[OK] * len(PLAN_STAGES) + [TransientError("model provider service error")] * 3 + [OK])
+        with patch("goose.runner.progress.time.sleep"):
+            (result, outcome), _ = self.run_pipeline(ask, [fixed, fixed], [({"focused 1": "passed"}, {})])
+        self.assertEqual((outcome, result["files"]), ("passed", fixed))
 
     def test_session_question_stops_for_clarification(self):
         question = {"status": "needs_clarification", "points": ["Should f round?"]}
