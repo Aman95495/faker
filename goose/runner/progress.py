@@ -123,23 +123,24 @@ class RepairableFormat(Exception):
     """The response can be regenerated without replaying rejected text."""
 
 
-def bounded(stage, action):
-    """Permit one transient retry and one schema repair per stage invocation."""
-    transient_used = format_used = False
+def bounded(stage, action, transient=1):
+    """Permit `transient` retries (with growing waits) and one schema repair per stage invocation."""
+    transient_used, format_used = 0, False
     correction = ""
-    for attempt in range(1, 4):
+    for attempt in range(1, transient + 3):
         emit(stage, "active", f"Attempt {attempt}")
         try:
             return action(correction)
         except TransientError as error:
-            if transient_used:
+            if transient_used >= transient:
                 emit(stage, "failed", str(error))
                 raise
-            transient_used = True
-            message = f"Attempt {attempt}: {error}. Waiting {error.delay}s before retry."
+            transient_used += 1
+            delay = error.delay * transient_used
+            message = f"Attempt {attempt}: {error}. Waiting {delay}s before retry."
             emit(stage, "retrying", message)
             print(f"Goose stage: {stage}: {message}", flush=True)
-            time.sleep(error.delay)
+            time.sleep(delay)
         except RepairableFormat as error:
             if format_used:
                 emit(stage, "failed", str(error))

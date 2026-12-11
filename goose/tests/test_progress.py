@@ -33,6 +33,12 @@ class RetryPolicyTests(unittest.TestCase):
                 bounded("publish", stop)
             stop.assert_called_once()
 
+    def test_model_calls_get_two_waits_that_grow(self):
+        attempt = Mock(side_effect=[TransientError("busy", 60), TransientError("busy", 60), "ok"])
+        with patch("goose.runner.progress.time.sleep") as wait, redirect_stdout(io.StringIO()):
+            self.assertEqual(bounded("context", attempt, transient=2), "ok")
+        self.assertEqual([call.args[0] for call in wait.call_args_list], [60, 120])
+
     def test_transient_retry_is_bounded(self):
         attempt = Mock(side_effect=TransientError("still unavailable", 1))
         with patch("goose.runner.progress.time.sleep"), redirect_stdout(io.StringIO()), self.assertRaises(

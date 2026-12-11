@@ -13,4 +13,6 @@ Editing rules:
 - Match the file's indentation, quoting, naming and docstring style. Leave no placeholders, TODOs, debug prints or commented-out code.
 - Only files inside edit_scope can change, and at most six files. Protected files such as build and CI configuration cannot change.
 
+workspace_state lists the files already changed or created in this run and the latest tool actions. Continue from those files instead of starting over, and delete scratch files you created that the final change does not need.
+
 If review or failed_checks are present while diff is empty, they describe an earlier attempt whose files were discarded. Learn from them and do not repeat the same mistake.

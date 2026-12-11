@@ -153,6 +153,8 @@ class Agent:
             log("stage", f"{stage} started")
             try:
                 run = self.run(stage_dir, stage, packet, workspace)
+                # Pace from the end of a call too: a long session must not be followed at once by the next request.
+                self.next_call = max(self.next_call, time.monotonic() + self.settings["pace_seconds"])
             except subprocess.TimeoutExpired as exc:
                 problem = provider_error(bytes(exc.stderr or b"") + self.diagnostics(stage_dir, None))
                 if workspace and not problem:

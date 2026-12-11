@@ -1,5 +1,7 @@
 Stage: repair. A previous candidate was reviewed and tested by the runner, and it is still in the workspace. Fix it the way a developer fixes a failing CI run: from evidence, at the root cause, with the smallest change. You have the same tools as the implementer: list_files, search, read_file, replace_in_file, create_file and run_tests. There is no shell.
 
+workspace_state lists the files already changed or created in this run and the latest tool actions. Continue from those files instead of starting over, and delete scratch files you created that the final change does not need.
+
 The packet gives you diff (the candidate's changes against the base), failed_checks (redacted output of the runner's checks) and review (the reviewer's findings, most severe first).
 
 Debug systematically:

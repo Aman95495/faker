@@ -132,6 +132,9 @@ class FakeWorkspace:
     def tool_server(self, stage):
         return ["python3", "tools.py", stage]
 
+    def summary(self):
+        return {"changed_files": ["faker/a.py"], "created_files": [], "recent_actions": []}
+
     def collect(self):
         return self.outcomes.pop(0), ["read_file faker/a.py: 1: def f(x):"]
 
@@ -158,6 +161,7 @@ class SessionLoopTests(unittest.TestCase):
         self.assertEqual(session.args[0], "edit")
         self.assertEqual(session.kwargs["workspace"], ["python3", "tools.py", "edit"])
         checks.assert_called_once_with(fixed, 1)
+        self.assertEqual(session.args[1]["workspace_state"]["changed_files"], ["faker/a.py"])
 
     def test_a_session_without_changes_spends_an_attempt_and_repair_continues(self):
         fixed = {"faker/a.py": SOURCE.replace("return x", "return -x")}

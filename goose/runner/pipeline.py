@@ -277,6 +277,14 @@ class AgentWorkspace:
         settings["events"] = os.environ.get("GOOSE_EVENTS", "")
         return [sys.executable, "-B", str(GOOSE / "runner" / "tools.py"), json.dumps(settings)]
 
+    def summary(self):
+        saved = json.loads(self.state.read_text(encoding="utf-8")) if self.state.exists() else {}
+        return {
+            "changed_files": saved.get("changed", []),
+            "created_files": saved.get("created", []),
+            "recent_actions": saved.get("actions", [])[-15:],
+        }
+
     def collect(self):
         """The candidate is whatever the session left in the files, plus the redacted tool actions it took."""
         saved = json.loads(self.state.read_text(encoding="utf-8")) if self.state.exists() else {}
@@ -397,11 +405,14 @@ def model_stage(display, stage, packet, ask, validate, workspace=None):
     def invoke(correction):
         request = dict(packet, schema_repair=correction) if correction else packet
         if workspace:
+            # A retried or repair session starts fresh: tell it what earlier sessions left in the files.
+            request = dict(request, workspace_state=workspace.summary())
             return validate(ask(stage, request, workspace=workspace.tool_server(display)))
         return validate(ask(stage, request))
 
     try:
-        return bounded(display, invoke)
+        # The free tier often answers 503 or 429 for a minute or two; model calls get two waits.
+        return bounded(display, invoke, transient=2)
     except (Refusal, InvalidAnswer, TransientError) as error:
         emit(display, "failed", str(error))
         raise
