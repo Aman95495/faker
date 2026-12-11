@@ -28,7 +28,7 @@ SESSION_CONTRACT = (
     "points of at most 280 characters. Use status needs_clarification with the question as the first point if an "
     "essential decision is missing, or no_change if the task is already satisfied."
 )
-SESSION_TOOLS = ("list_files", "search", "read_file", "replace_in_file", "create_file", "run_tests")
+SESSION_TOOLS = ("list_files", "search", "read_file", "replace_in_file", "create_file", "delete_file", "run_tests")
 SESSION_TURNS = 40
 SESSION_SECONDS = 900
 PACKET_GUIDE = (

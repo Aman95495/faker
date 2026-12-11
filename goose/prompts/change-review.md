@@ -5,7 +5,7 @@ Review the diff against the task, the clarifications and the approved plan hando
 - Important: a missing test for an acceptance criterion, a deviation from the plan, an unhandled edge case the task requires, or a style inconsistency with the surrounding code.
 - Minor: naming, wording or small readability notes.
 
-Also check: every changed line traces to the task; there is no unrelated reformatting or drive-by refactor; there are no placeholders, TODOs or debug output; and documentation examples match the code's real behavior.
+For every changed function, list its other parameters and check that each still behaves as before (for example precision, rounding, sign or type options); a silently ignored parameter is Critical. Also check: every changed line traces to the task; leftover scratch or duplicate test files are Important; there is no unrelated reformatting or drive-by refactor; there are no placeholders, TODOs or debug output; and documentation examples match the code's real behavior.
 
 Verdict:
 - ok: no Critical or Important findings. Points give what the change does and any Minor notes. These points appear in the draft pull request.

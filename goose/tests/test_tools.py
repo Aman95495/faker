@@ -66,6 +66,13 @@ class WorkspaceToolTests(unittest.TestCase):
             self.assertIn("Created", self.call("create_file", path=f"faker/n{index}.py", content="x = 1\n"))
         self.assertIn("at most 6 files", self.call("create_file", path="faker/n6.py", content="x = 1\n"))
 
+    def test_only_files_created_in_the_run_can_be_deleted(self):
+        self.assertIn("Only files created", self.call("delete_file", path="faker/a.py"))
+        self.call("create_file", path="faker/scratch.py", content="x = 1\n")
+        self.assertEqual(self.call("delete_file", path="faker/scratch.py"), "Deleted faker/scratch.py.")
+        self.assertFalse((self.workspace.root / "faker/scratch.py").exists())
+        self.assertEqual(json.loads(self.workspace.state.read_text())["changed"], [])
+
     def test_run_tests_uses_the_isolated_check_and_a_budget(self):
         with patch("goose.runner.tools.run_check", return_value=("failed", "E   AssertionError: boom")) as check:
             first = self.call("run_tests")

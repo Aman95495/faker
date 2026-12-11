@@ -25,7 +25,7 @@ from goose.runner.pipeline import MalformedObservations, run_check, syntax_check
 from goose.runner.progress import SECRET, emit, safe_text  # noqa: E402
 from goose.runner.publish import MAX_FILE, MAX_FILES, allowed_path, config, matches  # noqa: E402
 
-NAMES = ("list_files", "search", "read_file", "replace_in_file", "create_file", "run_tests")
+NAMES = ("list_files", "search", "read_file", "replace_in_file", "create_file", "delete_file", "run_tests")
 MAX_TEST_RUNS = 6
 # ponytail: a fixed gap between tool replies keeps one agent session under free-tier request limits (about 15/min).
 PACE_SECONDS = 4
@@ -75,6 +75,11 @@ TOOLS = [
         },
     },
     {
+        "name": "delete_file",
+        "description": "Delete a file you created earlier in this run, such as a scratch reproduction test.",
+        "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]},
+    },
+    {
         "name": "run_tests",
         "description": (
             "Run tests on the current files in an isolated container. With paths (test files, optionally "
@@ -106,6 +111,7 @@ class Workspace:
         self.project = config()
         saved = json.loads(self.state.read_text()) if self.state.exists() else {}
         self.changed = saved.get("changed", [])
+        self.created = saved.get("created", [])
         self.actions = []
         self.test_runs = 0
 
@@ -162,7 +168,8 @@ class Workspace:
         return "Syntax check passed." if path.endswith(".py") else ""
 
     def persist(self):
-        self.state.write_text(json.dumps({"changed": self.changed, "actions": self.actions[-200:]}))
+        state = {"changed": self.changed, "created": self.created, "actions": self.actions[-200:]}
+        self.state.write_text(json.dumps(state))
 
     def list_files(self, pattern):
         found = [path for path in self.files() if matches(path, [pattern]) or fnmatch.fnmatchcase(path, pattern)]
@@ -226,7 +233,17 @@ class Workspace:
         self.writable(path)
         if self.resolve(path).exists():
             raise ToolError(f"{path} already exists. Use replace_in_file to change it.")
+        self.created.append(path)
         return f"Created {path}. " + self.save(path, content)
+
+    def delete_file(self, path):
+        if path not in self.created or not self.resolve(path).is_file():
+            raise ToolError(f"Only files created in this run can be deleted: {', '.join(self.created) or 'none'}.")
+        self.resolve(path).unlink()
+        self.created.remove(path)
+        self.changed.remove(path)
+        self.persist()
+        return f"Deleted {path}."
 
     def run_tests(self, paths=None):
         if self.test_runs >= MAX_TEST_RUNS:
