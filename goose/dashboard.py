@@ -201,7 +201,11 @@ def page():
             nodes[s]
             for s in ("repair-1", "change-review-2", "verification-2", "repair-2", "change-review-3", "verification-3")
         )
-        + '<p class="return">↶ Verified repair joins draft publication</p></section></div>'
+        + '<p class="return">Verified repair</p></section>'
+        + '<div class="rejoin" role="img" aria-label="Verified repair returns to draft publication">'
+        + '<svg viewBox="0 0 400 48" preserveAspectRatio="none" aria-hidden="true">'
+        + '<path d="M300 0 V34 H100 V4 M94 12 L100 4 L106 12" vector-effect="non-scaling-stroke"/></svg>'
+        + "<span>Repair rejoin → publication</span></div></div>"
     )
     panels = "".join(
         f'<section id="detail-{stage}" aria-label="{html.escape(label)} details" hidden></section>'

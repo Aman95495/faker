@@ -13,7 +13,7 @@ p{margin:.4rem 0} a{color:#b9bcff} nav,#jobs{display:flex;flex-wrap:wrap;gap:.35
 .canvas,.inspector{border:1px solid #303244;border-radius:1rem;padding:clamp(.65rem,2vw,1.2rem);min-width:0}
 .canvas{background:#171821 radial-gradient(#303243 1px,transparent 1px) 0 0/17px 17px}
 .inspector{position:sticky;top:1rem;background:#191a24;max-height:calc(100vh - 4rem);overflow:auto}
-.node{min-width:0;display:grid;justify-items:center}
+.node{min-width:0;display:grid;justify-items:center}.node button{max-width:24rem}
 .edge{display:block;height:1rem;width:2px;background:#767b9b;position:relative}
 .edge::after{content:"";position:absolute;bottom:0;left:-3px;border:4px solid transparent;border-top-color:#767b9b;border-bottom:0}
 .node:has(button[data-state=active],button[data-state=retrying])>.edge{background:linear-gradient(#505284,#a8a1ff,#505284);background-size:100% 200%;animation:flow .85s linear infinite}
@@ -32,7 +32,7 @@ button:focus-visible,a:focus-visible{outline:2px solid #c7c0ff;outline-offset:3p
 .group{border:1px solid #4b4e6a;border-radius:.65rem;padding:.5rem;margin:.8rem 0 0;background:#222435a0}
 .group .node:first-of-type .edge{display:none}
 .branch{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.7rem;border-top:2px solid #767b9b;margin-top:1rem;padding-top:.4rem}
-.branch .group{margin:0}.route>span,.return{font-size:.76rem;color:#c2c3d7}
+.branch .group{margin:0}.branch .route{display:flex;flex-direction:column;min-width:0}.branch .route>.node{flex:1;align-content:end}.rejoin{grid-column:1/-1;text-align:center;font-size:.76rem;color:#b9bcff}.rejoin svg{display:block;width:100%;height:2.5rem;fill:none;stroke:#8b8fcb;stroke-width:1.5}.route>span,.return{font-size:.76rem;color:#c2c3d7}
 .inspector section:not([hidden]){animation:reveal .22s ease-out}
 @keyframes reveal{from{opacity:0;transform:translateX(.6rem)}to{opacity:1;transform:none}}
 .inspector h3{font-size:.86rem;margin:1rem 0 .2rem;color:#c8caff}
