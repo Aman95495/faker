@@ -28,7 +28,7 @@ PLAN_STAGES = (
 )
 HANDOFF_CONTRACT = (
     "Return one JSON object with status (ok, needs_clarification, revise, or unsafe), "
-    "points (1 to 4 printable lines of up to 280 characters), "
+    "points (an array of 1 to 4 nonempty, single-line printable strings, each at most 280 characters), "
     "and paths (up to 6 distinct relevant paths from the packet)."
 )
 EDIT_CONTRACT = (
@@ -42,6 +42,10 @@ EDIT_CONTRACT = (
 
 class InvalidAnswer(Exception):
     pass
+
+
+class MalformedObservations(InvalidAnswer):
+    """An otherwise validated OK handoff has a repairable points format."""
 
 
 def log(label, message):
@@ -140,6 +144,11 @@ class Goose:
             evidence_dir.mkdir()
             packet_path = evidence_dir / "packet.json"
             packet_path.write_text(json.dumps(packet, ensure_ascii=False), encoding="utf-8")
+            if "schema_repair" in packet:
+                guidance += (
+                    " The schema_repair field gives a format correction. Regenerate the answer from the evidence "
+                    "and keep each point under 200 characters."
+                )
             recipe = stage_dir / "recipe.json"
             recipe.write_text(
                 json.dumps(
@@ -223,25 +232,31 @@ class Goose:
                 raise InvalidAnswer(f"{stage} returned malformed or incomplete JSON.")
 
 
+def observations_error(points):
+    if not isinstance(points, list):
+        return "Stage points must be an array."
+    if not 1 <= len(points) <= 4:
+        return "Stage points must contain one to four items."
+    for point in points:
+        if not isinstance(point, str):
+            return "Each stage point must be a string."
+        if not point.strip():
+            return "Stage points must not be empty."
+        if not point.isprintable():
+            return "Stage points must be single-line printable strings."
+        if len(point) > 280:
+            return "Each stage point must be at most 280 characters."
+    return None
+
+
 def handoff(result, evidence):
     if not isinstance(result, dict) or result.keys() != {"status", "points", "paths"}:
         raise InvalidAnswer("Invalid stage handoff keys.")
     if result["status"] not in ("ok", "needs_clarification", "revise", "unsafe"):
         raise InvalidAnswer("Invalid stage status.")
     points, paths = result["points"], result["paths"]
-    if (
-        not isinstance(points, list)
-        or not 1 <= len(points) <= 4
-        or any(
-            not isinstance(point, str)
-            or not point.strip()
-            or not point.isprintable()
-            or len(point) > 280
-            or SECRET.search(point)
-            for point in points
-        )
-    ):
-        raise InvalidAnswer("Invalid stage observations.")
+    if SECRET.search(json.dumps(result, ensure_ascii=False)):
+        raise InvalidAnswer("Stage handoff contains apparent credentials.")
     if (
         not isinstance(paths, list)
         or len(paths) > 6
@@ -249,6 +264,10 @@ def handoff(result, evidence):
         or len(set(paths)) != len(paths)
     ):
         raise InvalidAnswer("Stage cited a path outside its packet.")
+    if error := observations_error(points):
+        if result["status"] == "ok":
+            raise MalformedObservations(error)
+        raise InvalidAnswer(error)
     return result
 
 
@@ -505,8 +524,16 @@ def pipeline(tree, settings, task, ask, checks):
         "full": settings["full"],
         "handoffs": handoffs,
     }
+    repair_available = True
     for stage in PLAN_STAGES:
-        result = handoff(ask(stage, packet), evidence)
+        try:
+            result = handoff(ask(stage, packet), evidence)
+        except MalformedObservations as error:
+            if not repair_available:
+                raise
+            repair_available = False
+            log("stage", f"{stage}: {error} Trying one schema repair.")
+            result = handoff(ask(stage, dict(packet, schema_repair=str(error))), evidence)
         handoffs[stage] = result
         log("stage", f"{stage} {result['status']} {json.dumps(result, ensure_ascii=True)}")
         if result["status"] != "ok":
