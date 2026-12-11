@@ -16,9 +16,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import urlopen
 
-from progress import SECRET, STAGES, STATUS, safe_text
+from goose.runner.progress import MAX_ANSWER, MAX_TASK, STAGES, STATUS, safe_text, text_error
 
 HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
 REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 BATCH = re.compile(r"goose-progress-([1-9]\d*)-(work|publish)-([1-9]\d*)")
 LIMIT = 512 * 1024
@@ -66,7 +67,7 @@ class Watcher:
     def __init__(self, repo, run, task):
         self.repo = repo
         self.run = run
-        self.task = safe_text(task, 500)
+        self.task = safe_text(task, MAX_TASK + 100)
         self.root = f"repos/{repo}/actions/runs/{run}"
         self.state = {
             "status": "queued",
@@ -212,7 +213,7 @@ def page():
         for stage, label in STAGES
     )
     return (
-        (HERE / "dashboard.html")
+        (HERE / "index.html")
         .read_text(encoding="utf-8")
         .replace("<!-- stages -->", graph)
         .replace("<!-- inspector -->", panels)
@@ -226,7 +227,7 @@ def serve(repo, run, task, handshake):
     prefix = f"/{token}/"
     resources = {
         prefix: ("text/html; charset=utf-8", page()),
-        prefix + "app.js": ("text/javascript; charset=utf-8", (HERE / "dashboard.js").read_bytes()),
+        prefix + "app.js": ("text/javascript; charset=utf-8", (HERE / "app.js").read_bytes()),
     }
 
     class Handler(BaseHTTPRequestHandler):
@@ -271,7 +272,8 @@ def start(repo, run, task):
     with tempfile.TemporaryDirectory(prefix="goose-dashboard-") as directory:
         handshake = Path(directory) / "url"
         process = subprocess.Popen(
-            [sys.executable, "-B", str(Path(__file__).resolve()), "serve", repo, run, task, str(handshake)],
+            [sys.executable, "-B", "-m", "goose.dashboard.server", "serve", repo, run, task, str(handshake)],
+            cwd=ROOT,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -290,6 +292,7 @@ def start(repo, run, task):
 
 
 def follow(url):
+    """Print progress. Exit 0 with a draft, 3 when the run finished without one, 1 on failure, 2 if unavailable."""
     if not LOCAL_URL.fullmatch(url):
         return 2
     labels = dict(STAGES)
@@ -324,16 +327,23 @@ def follow(url):
                 if data["draft"]:
                     print(f"Goose draft: {data['draft']}", flush=True)
                 print(f"Goose outcome: {data['conclusion']}", flush=True)
-                return 0 if data["conclusion"] == "success" else 1
+                if data["conclusion"] != "success":
+                    return 1
+                return 0 if data["draft"] else 3
         time.sleep(3)
 
 
 if __name__ == "__main__":
     verb = sys.argv[1]
     if verb == "validate":
-        argument = sys.argv[2]
-        if not argument.strip() or len(argument) > 500 or not argument.isprintable() or SECRET.search(argument):
-            raise SystemExit("Enter a public single-line maintenance task of up to 500 characters without credentials.")
+        kind = sys.argv[2]
+        try:
+            text = sys.stdin.buffer.read().decode("utf-8")
+        except UnicodeDecodeError:
+            raise SystemExit("Task files must be UTF-8 text.") from None
+        error = text_error(text, MAX_ANSWER if kind == "answer" else MAX_TASK)
+        if error:
+            raise SystemExit(f"{error.replace('task text', kind)} Send only public, non-sensitive text.")
     elif verb == "follow":
         raise SystemExit(follow(sys.argv[2]))
     else:

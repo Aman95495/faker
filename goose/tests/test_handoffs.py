@@ -11,8 +11,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from pipeline import Goose, InvalidAnswer, MalformedObservations, model_stage, pipeline
-from publish import Refusal
+from goose.runner.pipeline import Goose, InvalidAnswer, MalformedObservations, model_stage, pipeline
+from goose.runner.publish import Refusal
 
 EVIDENCE = {"README.rst": "Locale names are normalized."}
 SETTINGS = {"edit": ["README.rst"], "focused": [], "full": []}
@@ -21,7 +21,7 @@ VALID = {"status": "ok", "paths": ["README.rst"], "points": ["Document locale no
 
 class PlanningHandoffTests(unittest.TestCase):
     def run_pipeline(self, ask):
-        with patch("pipeline.context", return_value=(EVIDENCE, [])), redirect_stdout(io.StringIO()):
+        with patch("goose.runner.pipeline.context", return_value=(EVIDENCE, [])), redirect_stdout(io.StringIO()):
             return pipeline(None, SETTINGS, "Describe locale normalization.", ask, Mock())
 
     def test_invalid_observations_are_classified_and_repaired(self):
@@ -100,13 +100,16 @@ class PlanningHandoffTests(unittest.TestCase):
         packet = {"task": "Public task", "evidence": EVIDENCE, "handoffs": {}}
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, RUNNER_TEMP=temp, GOOGLE_API_KEY="mock"):
             ask = Goose(Path(temp))
-            with patch("pipeline.time.sleep"), redirect_stdout(io.StringIO()):
+            with patch("goose.runner.pipeline.time.sleep"), redirect_stdout(io.StringIO()):
                 with patch(
-                    "pipeline.subprocess.run", side_effect=[completed('{"status":'), completed(json.dumps(VALID))]
+                    "goose.runner.pipeline.subprocess.run",
+                    side_effect=[completed('{"status":'), completed(json.dumps(VALID))],
                 ) as run:
                     self.assertEqual(model_stage("edit", "edit", packet, ask, lambda reply: reply), VALID)
                     self.assertEqual(run.call_count, 2)
-                with patch("pipeline.subprocess.run", return_value=completed('{"status":"unsafe",')) as run:
+                with patch(
+                    "goose.runner.pipeline.subprocess.run", return_value=completed('{"status":"unsafe",')
+                ) as run:
                     with self.assertRaisesRegex(Refusal, "malformed stop"):
                         model_stage("edit", "edit", packet, ask, lambda reply: reply)
                     run.assert_called_once()

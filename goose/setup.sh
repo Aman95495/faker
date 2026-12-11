@@ -3,7 +3,7 @@ set -euo pipefail
 
 root=$(git rev-parse --show-toplevel)
 cd "$root"
-python3 -B goose/pipeline.py config
+python3 -B -m goose.runner.pipeline config
 python3 - <<'PY'
 from pathlib import Path
 

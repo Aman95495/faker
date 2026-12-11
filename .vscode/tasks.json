@@ -2,28 +2,37 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "Draft a Faker README example with Goose",
+      "label": "Goose: run a task",
       "type": "process",
       "command": "bash",
-      "args": ["${workspaceFolder}/.vscode/run-goose.sh", "${input:gooseReadmeDraftTask}", "readme-draft"],
+      "args": ["goose/run.sh", "${input:gooseTask}"],
       "options": { "cwd": "${workspaceFolder}" },
       "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
       "problemMatcher": []
     },
     {
-      "label": "Ask Goose about Faker date tests",
+      "label": "Goose: run the open file as a task",
       "type": "process",
       "command": "bash",
-      "args": ["${workspaceFolder}/.vscode/run-goose.sh", "${input:gooseDateQuestion}"],
+      "args": ["goose/run.sh", "--file", "${file}"],
       "options": { "cwd": "${workspaceFolder}" },
       "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
       "problemMatcher": []
     },
     {
-      "label": "Plan a Faker task with staged Goose",
+      "label": "Goose: run task files",
       "type": "process",
       "command": "bash",
-      "args": ["${workspaceFolder}/.vscode/run-goose.sh", "${input:gooseBlueprintTask}", "blueprint"],
+      "args": ["goose/run.sh", "--files", "${input:gooseFiles}"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "Goose: resume a stopped run",
+      "type": "process",
+      "command": "bash",
+      "args": ["goose/run.sh", "--resume", "${input:gooseRun}", "${input:gooseAnswer}"],
       "options": { "cwd": "${workspaceFolder}" },
       "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
       "problemMatcher": []
@@ -31,22 +40,24 @@
   ],
   "inputs": [
     {
-      "id": "gooseReadmeDraftTask",
+      "id": "gooseTask",
       "type": "promptString",
-      "description": "Public Faker README task about seed_instance() (sent to Gemini)",
-      "default": "Add a short README example showing how seed_instance() keeps two Faker instances independent. Verify that advancing one instance leaves the other aligned with an untouched reference sequence."
+      "description": "Public maintenance task (sent to Gemini)"
     },
     {
-      "id": "gooseDateQuestion",
+      "id": "gooseFiles",
       "type": "promptString",
-      "description": "Public question about Faker date tests (sent to Gemini)",
-      "default": "Which test file checks that a generated Polish PESEL encodes a birth date? Report the path, the exact test name, and one sentence explaining it."
+      "description": "Task files, separated by spaces. The first is the task, the rest are attachments (sent to Gemini)"
     },
     {
-      "id": "gooseBlueprintTask",
+      "id": "gooseRun",
       "type": "promptString",
-      "description": "Public Faker planning task (sent to Gemini)",
-      "default": "Plan a short README example showing how seed_instance() keeps two Faker instances independent. Include a way to verify the example."
+      "description": "GitHub run ID of the stopped Goose run"
+    },
+    {
+      "id": "gooseAnswer",
+      "type": "promptString",
+      "description": "Answer to the run's question, or guidance (sent to Gemini)"
     }
   ]
 }

@@ -35,8 +35,25 @@ PRIVATE = re.compile(
 )
 
 
+MAX_TASK = 12_000
+MAX_ANSWER = 4_000
+
+
 def safe_text(text, max_chars):
     return PRIVATE.sub("[redacted]", SECRET.sub("[redacted]", str(text)))[:max_chars]
+
+
+def text_error(text, limit=MAX_TASK):
+    """Return why task or clarification text cannot be sent, or None. Multi-line text is allowed."""
+    if not isinstance(text, str) or not text.strip():
+        return "The task text is empty."
+    if len(text) > limit:
+        return f"The task text exceeds {limit} characters."
+    if any(not char.isprintable() and char not in "\n\t" for char in text):
+        return "The task text contains control characters."
+    if SECRET.search(text):
+        return "The task text contains apparent credentials."
+    return None
 
 
 def emit(stage, status, message, details=()):

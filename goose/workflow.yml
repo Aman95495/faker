@@ -1,11 +1,17 @@
 name: Goose maintenance
+run-name: ${{ inputs.resume && format('Goose resume of run {0}', inputs.resume) || 'Goose task' }}
 
 'on':
   workflow_dispatch:
     inputs:
       task:
-        description: Public benign maintenance task
-        required: true
+        description: Public benign maintenance task (leave empty when resuming)
+        type: string
+      resume:
+        description: Run ID of an earlier stopped Goose run to continue from its checkpoint
+        type: string
+      answer:
+        description: Answer or guidance for the resumed run
         type: string
       runner_sha:
         description: Expected runner revision (set by the terminal launcher)
@@ -19,6 +25,9 @@ jobs:
     name: Plan, edit, review and test
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    permissions:
+      contents: read
+      actions: read
     outputs:
       base: ${{ steps.base.outputs.sha }}
       digest: ${{ steps.pipeline.outputs.candidate_sha256 }}
@@ -30,10 +39,19 @@ jobs:
         env:
           EXPECTED_RUNNER: ${{ inputs.runner_sha }}
           PRIVATE_REPO: ${{ github.event.repository.private }}
+          RESUME: ${{ inputs.resume }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$PRIVATE_REPO" == false ]] || { echo 'Goose error: this runner accepts only public repositories'; exit 1; }
           [[ -z "$EXPECTED_RUNNER" || "$EXPECTED_RUNNER" == "$GITHUB_SHA" ]] ||
             { echo 'Goose error: the dispatch branch moved before checkout'; exit 1; }
+          if [[ -n "$RESUME" ]]; then
+            [[ "$RESUME" =~ ^[1-9][0-9]*$ ]] || { echo 'Goose error: resume must be a run ID'; exit 1; }
+            # Only a finished, manually dispatched run of this repository can provide a checkpoint.
+            source=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RESUME" --jq '[.event, .status] | join(" ")')
+            [[ "$source" == "workflow_dispatch completed" ]] ||
+              { echo 'Goose error: the resumed run must be a completed Goose dispatch in this repository'; exit 1; }
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -50,6 +68,14 @@ jobs:
           echo "sha=$base" >> "$GITHUB_OUTPUT"
           echo "artifact=goose-candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           echo "Goose check: pinned default-branch base $base"
+      - name: Download the resumed run's checkpoint
+        if: inputs.resume != ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: goose-checkpoint
+          run-id: ${{ inputs.resume }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/goose-resume
       - name: Install verified Goose and bounded evidence tool
         run: |
           mkdir -p "$RUNNER_TEMP/goose-bin"
@@ -64,15 +90,17 @@ jobs:
       - name: Install the pinned progress uploader
         run: |
           mkdir -p "$RUNNER_TEMP/goose-progress-deps"
-          cp goose/package*.json "$RUNNER_TEMP/goose-progress-deps/"
+          cp goose/runner/package*.json "$RUNNER_TEMP/goose-progress-deps/"
           npm ci --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/goose-progress-deps"
       - name: Run staged Goose and isolated checks
         id: pipeline
-        uses: ./goose
+        uses: ./goose/runner
         with:
           phase: work
         env:
           GOOSE_TASK: ${{ inputs.task }}
+          GOOSE_ANSWER: ${{ inputs.answer }}
+          GOOSE_RESUME: ${{ inputs.resume && format('{0}/goose-resume/goose-checkpoint.json', runner.temp) || '' }}
           GOOGLE_API_KEY: ${{ secrets.GOOSE_GEMINI_FREE_API_KEY }}
       - name: Upload tested candidate
         if: steps.pipeline.outputs.publish == 'true'
@@ -82,6 +110,15 @@ jobs:
           path: ${{ runner.temp }}/goose-candidate.json
           if-no-files-found: error
           retention-days: 1
+      - name: Upload resumable checkpoint
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: goose-checkpoint
+          path: ${{ runner.temp }}/goose-checkpoint.json
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
 
   publish:
     name: Publish tested draft
@@ -111,10 +148,10 @@ jobs:
       - name: Install the pinned progress uploader
         run: |
           mkdir -p "$RUNNER_TEMP/goose-progress-deps"
-          cp goose/package*.json "$RUNNER_TEMP/goose-progress-deps/"
+          cp goose/runner/package*.json "$RUNNER_TEMP/goose-progress-deps/"
           npm ci --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/goose-progress-deps"
       - name: Validate candidate bytes and publish without executing them
-        uses: ./goose
+        uses: ./goose/runner
         with:
           phase: publish
         env:

@@ -6,11 +6,11 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const phase = process.env.INPUT_PHASE;
 const temp = process.env.RUNNER_TEMP;
-const artifact = join(temp, "goose-candidate.json");
-const args = phase === "work"
-  ? ["goose/pipeline.py", "project-base", artifact]
-  : ["goose/publish.py", "project-base", join(temp, "goose-artifact", "goose-candidate.json"), process.env.TESTED_DIGEST];
 if (!["work", "publish"].includes(phase)) throw new Error("Invalid Goose relay phase");
+// Modules run from the workspace root, which holds the trusted runner checkout.
+const args = phase === "work"
+  ? ["-m", "goose.runner.pipeline", "project-base", join(temp, "goose-candidate.json"), join(temp, "goose-checkpoint.json")]
+  : ["-m", "goose.runner.publish", "project-base", join(temp, "goose-artifact", "goose-candidate.json"), process.env.TESTED_DIGEST];
 
 const directory = await mkdtemp(join(temp, "goose-progress-"));
 const spool = join(directory, "progress.ndjson");

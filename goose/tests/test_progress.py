@@ -11,17 +11,16 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-import dashboard
-import publish
-
-from progress import RepairableFormat, TransientError, bounded, emit
+from goose.dashboard import server as dashboard
+from goose.runner import publish
+from goose.runner.progress import RepairableFormat, TransientError, bounded, emit
 
 
 class RetryPolicyTests(unittest.TestCase):
     def test_mixed_retries_and_permanent_failure(self):
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, GOOSE_EVENTS=str(Path(temp) / "events")):
             go = Mock(side_effect=[TransientError("temporary", 5), RepairableFormat("format"), "ok"])
-            with patch("progress.time.sleep") as wait, redirect_stdout(io.StringIO()):
+            with patch("goose.runner.progress.time.sleep") as wait, redirect_stdout(io.StringIO()):
                 self.assertEqual(bounded("context", go), "ok")
             wait.assert_called_once_with(5)
             self.assertEqual([call.args for call in go.call_args_list], [("",), ("",), ("format",)])
@@ -36,7 +35,9 @@ class RetryPolicyTests(unittest.TestCase):
 
     def test_transient_retry_is_bounded(self):
         attempt = Mock(side_effect=TransientError("still unavailable", 1))
-        with patch("progress.time.sleep"), redirect_stdout(io.StringIO()), self.assertRaises(TransientError):
+        with patch("goose.runner.progress.time.sleep"), redirect_stdout(io.StringIO()), self.assertRaises(
+            TransientError
+        ):
             bounded("verification", attempt)
         self.assertEqual(attempt.call_count, 2)
 
@@ -61,7 +62,7 @@ class DashboardTests(unittest.TestCase):
                 return json.dumps([{"artifacts": [{"id": 7, "name": artifact, "size_in_bytes": len(output)}]}]).encode()
             return b'{"run_attempt":1,"status":"in_progress"}'
 
-        with patch("dashboard.gh", side_effect=github):
+        with patch("goose.dashboard.server.gh", side_effect=github):
             viewer.poll()
             viewer.poll()
         state = json.loads(viewer.snapshot())
@@ -82,7 +83,7 @@ class DashboardTests(unittest.TestCase):
                 return b"[]"
             return b'{"run_attempt":1,"status":"completed","conclusion":"failure"}'
 
-        with patch("dashboard.gh", side_effect=github):
+        with patch("goose.dashboard.server.gh", side_effect=github):
             viewer.poll()
         state = json.loads(viewer.snapshot())
         self.assertEqual(state["conclusion"], "failure")
@@ -93,7 +94,14 @@ class DashboardTests(unittest.TestCase):
 class PublisherTests(unittest.TestCase):
     def test_timed_out_publication_is_recovered_without_duplicate_pr(self):
         tree = Mock(sha="a" * 40, entries={})
-        data = {"files": {"README.rst": "Example.\n"}, "history": [], "outcome": "passed", "base": tree.sha}
+        data = {
+            "files": {"README.rst": "Example.\n"},
+            "history": [],
+            "outcome": "passed",
+            "base": tree.sha,
+            "task": "Document the example\nwith @someone and <b>markup</b>",
+            "summary": ["Edit README.rst only."],
+        }
         repo = {"full_name": "sample/repo", "private": False, "default_branch": "main"}
         branch = "goose/run-42"
         expected = "c" * 40
@@ -149,12 +157,17 @@ class PublisherTests(unittest.TestCase):
 
         with (
             patch.dict(os.environ, GITHUB_REPOSITORY="sample/repo", GITHUB_RUN_ID="42"),
-            patch("publish.api", side_effect=github),
-            patch("progress.time.sleep"),
+            patch("goose.runner.publish.api", side_effect=github),
+            patch("goose.runner.progress.time.sleep"),
             redirect_stdout(io.StringIO()),
         ):
             bounded("publish", lambda _: publish.publish(tree, data, []))
             self.assertEqual(len(posts), 1)
+            self.assertEqual(posts[0]["title"], "Goose: Document the example")
+            body = posts[0]["body"]
+            self.assertIn("\n    with @someone and <b>markup</b>\n", body)
+            self.assertIn("\n    - Edit README.rst only.\n", body)
+            self.assertNotIn("\nwith @someone", body)
             prs[0]["body"] = "incorrect verdict"
             with self.assertRaisesRegex(publish.Refusal, "does not match"):
                 publish.publish(tree, data, [])

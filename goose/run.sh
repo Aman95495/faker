@@ -1,9 +1,48 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-[[ $# == 1 && -n $1 ]] || { echo 'Usage: bash goose/run.sh "your public maintenance task"' >&2; exit 2; }
+usage() {
+  cat >&2 <<'EOF'
+Usage:
+  bash goose/run.sh "task text"
+  bash goose/run.sh -f TASK.md [-f MORE.md ...] ["extra instructions"]
+  bash goose/run.sh --files "TASK.md MORE.md"
+  bash goose/run.sh --resume RUN_ID ["answer or guidance"] [-f ANSWER.md ...]
+
+Text comes first, then each file. Without text, the first file is the task and later files are attachments.
+With --resume, the text and files are the answer to the earlier run's question. They can be omitted after an error.
+EOF
+  exit 2
+}
+
+files=() text='' resume='' have_text=false
+while (($#)); do
+  case $1 in
+    -f | --file) (($# >= 2)) || usage; files+=("$2"); shift 2 ;;
+    --files) (($# >= 2)) || usage; read -ra listed <<<"$2"; files+=(${listed[@]+"${listed[@]}"}); shift 2 ;;
+    -r | --resume) (($# >= 2)) || usage; resume=$2; shift 2 ;;
+    -h | --help) usage ;;
+    -*) usage ;;
+    *) ! $have_text || usage; text=$1 have_text=true; shift ;;
+  esac
+done
+[[ -z $resume || $resume =~ ^[1-9][0-9]*$ ]] || { echo 'Resume needs a numeric GitHub run ID.' >&2; exit 2; }
+for file in "${files[@]+"${files[@]}"}"; do
+  [[ -f $file && -r $file ]] || { echo "Cannot read task file: $file" >&2; exit 2; }
+  content=$(<"$file")
+  content=${content//$'\r'/}
+  if [[ -z $text ]]; then
+    text=$content
+  else
+    text+=$'\n\n'"--- Attached file: ${file##*/} ---"$'\n'"$content"
+  fi
+done
+[[ -n $resume || -n $text ]] || usage
+
 cd "$(git rev-parse --show-toplevel)"
-python3 -B goose/dashboard.py validate "$1"
+kind=task
+[[ -z $resume ]] || kind=answer
+[[ -z $text ]] || printf '%s' "$text" | python3 -B -m goose.dashboard.server validate "$kind"
 remote=$(git remote get-url origin)
 case "$remote" in
   https://github.com/*) repo=${remote#https://github.com/} ;;
@@ -16,7 +55,7 @@ repo=${repo%.git}
 ref=$(git symbolic-ref --short HEAD)
 workflow=${GOOSE_DISPATCH_WORKFLOW:-goose.yml}
 [[ $workflow =~ ^[a-zA-Z0-9_.-]+\.yml$ ]] || exit 2
-git diff --quiet HEAD -- goose ".github/workflows/$workflow" ||
+[[ -z $(git status --porcelain -- goose ".github/workflows/$workflow") ]] ||
   { echo 'Commit the runner and workflow changes before dispatch.' >&2; exit 2; }
 git cat-file -e "HEAD:.github/workflows/$workflow"
 local_sha=$(git rev-parse HEAD)
@@ -24,18 +63,39 @@ remote_ref=$(git ls-remote --exit-code origin "refs/heads/$ref")
 [[ ${remote_ref%%$'\t'*} == "$local_sha" ]] ||
   { echo 'Push the current branch before dispatch.' >&2; exit 2; }
 
-echo "Dispatching Goose on $repo ($ref)."
+inputs=(-f "ref=$ref" -f "inputs[runner_sha]=$local_sha")
+if [[ -n $resume ]]; then
+  inputs+=(-f "inputs[resume]=$resume" -f "inputs[answer]=$text")
+  display="Resume of run $resume${text:+: $text}"
+  echo "Resuming Goose run $resume on $repo ($ref)."
+else
+  inputs+=(-f "inputs[task]=$text")
+  display=$text
+  echo "Dispatching Goose on $repo ($ref)."
+fi
 run=$(gh api --hostname github.com --method POST "repos/$repo/actions/workflows/$workflow/dispatches" \
-  -H 'X-GitHub-Api-Version: 2026-03-10' -f "ref=$ref" -f "inputs[task]=$1" -f "inputs[runner_sha]=$local_sha" \
-  --jq '.workflow_run_id')
+  -H 'X-GitHub-Api-Version: 2026-03-10' "${inputs[@]}" --jq '.workflow_run_id')
 [[ $run =~ ^[0-9]+$ ]] || { echo 'GitHub did not return a run ID. Check Actions before retrying.' >&2; exit 1; }
 echo "Run: https://github.com/$repo/actions/runs/$run"
-if dashboard=$(python3 -B goose/dashboard.py start "$repo" "$run" "$1"); then
+
+finish() {
+  # A run without a draft (question, stop or error) can continue from its checkpoint in a new run.
+  if [[ $2 != drafted ]]; then
+    echo "Continue this run: bash goose/run.sh --resume $run \"your answer or guidance\"" >&2
+  fi
+  exit "$1"
+}
+
+if dashboard=$(python3 -B -m goose.dashboard.server start "$repo" "$run" "$display"); then
   echo "Dashboard: $dashboard"
   follow_status=0
-  python3 -B goose/dashboard.py follow "$dashboard" || follow_status=$?
-  [[ $follow_status == 2 ]] || exit "$follow_status"
-  echo 'Local progress is temporarily unavailable. Watching GitHub Actions directly.' >&2
+  python3 -B -m goose.dashboard.server follow "$dashboard" || follow_status=$?
+  case $follow_status in
+    0) finish 0 drafted ;;
+    2) echo 'Local progress is temporarily unavailable. Watching GitHub Actions directly.' >&2 ;;
+    3) finish 0 stopped ;;
+    *) finish "$follow_status" stopped ;;
+  esac
 else
   echo 'The local dashboard could not start. Terminal monitoring continues.' >&2
 fi
@@ -47,12 +107,14 @@ status=0
 gh run watch "$run" --repo "$repo" --compact --exit-status || status=$?
 for attempt in 1 2 3 4 5; do
   if logs=$(gh run view "$run" --repo "$repo" --log); then
-    printf '%s\n' "$logs" | awk '
-      match($0, /Z Goose (stage|attempt|check|outcome|draft|error):/) { print substr($0, RSTART + 2) }
-    '
-    exit "$status"
+    summary=$(printf '%s\n' "$logs" | awk '
+      match($0, /Z Goose (stage|attempt|check|question|outcome|draft|error):/) { print substr($0, RSTART + 2) }
+    ')
+    printf '%s\n' "$summary"
+    [[ $summary == *'Goose draft: '* ]] && finish "$status" drafted
+    finish "$status" stopped
   fi
   sleep 4
 done
 echo 'The run link has the final job logs once GitHub finishes indexing them.' >&2
-exit 1
+finish 1 stopped

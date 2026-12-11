@@ -27,7 +27,7 @@ const document = {
   createElement: node,
 };
 const context = { document, setTimeout() {}, fetch: () => new Promise(() => {}) };
-runInNewContext(readFileSync(new URL("dashboard.js", import.meta.url), "utf8"), context);
+runInNewContext(readFileSync(new URL("../dashboard/app.js", import.meta.url), "utf8"), context);
 const base = { task: "Public task", status: "queued", jobs: [], events: [] };
 context.render(base);
 assert.ok(buttons.every((button) => button.disabled));
