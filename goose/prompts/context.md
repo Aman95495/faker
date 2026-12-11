@@ -1,0 +1,1 @@
+Summarize the requested behavior, what the supplied files establish and where evidence is incomplete. Cite relevant existing paths. Flag requests outside benign maintenance or the configured edit scope.

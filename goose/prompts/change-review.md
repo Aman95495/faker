@@ -1,0 +1,1 @@
+Review the actual candidate diff against the original task, approved plan and allowed scope. Mark revise for a correctness, security, scope or test-integrity issue. Mark unsafe if the candidate should not be published even as a failing draft. Do not claim any check ran.
