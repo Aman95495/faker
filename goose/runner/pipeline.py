@@ -1,5 +1,6 @@
 """Run bounded Goose calls and test data-validated edits in fresh containers."""
 
+import ast
 import difflib
 import hashlib
 import json
@@ -11,6 +12,7 @@ import tarfile
 import tempfile
 import threading
 import uuid
+import warnings
 
 from pathlib import Path
 
@@ -156,15 +158,38 @@ def edit_result(result, current, tree, settings):
             updated = None
         elif old and new is not None and text is not None and text.count(old) == 1:
             updated = text.replace(old, new, 1)
+        elif isinstance(old, str) and text is not None:
+            raise MalformedObservations(
+                f"The old anchor for {path} occurs {text.count(old)} times in its current text; it must occur exactly"
+                " once. Copy it character for character from editable, including indentation."
+            )
         else:
-            raise InvalidAnswer("An edit anchor is missing or not unique in its file.")
+            raise MalformedObservations(f"Use old=null only for a new file and new=null only to delete {path}.")
         if updated == original:
             files.pop(path, None)
         else:
             files[path] = updated
     if files:
         tree.validate(files, settings)
+        syntax_check(files)
     return status, files
+
+
+def syntax_check(files):
+    """Parse changed Python files without running them, so a broken candidate never costs a review and test round."""
+    for path, text in files.items():
+        if text is None or not path.endswith(".py"):
+            continue
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                ast.parse(text, filename=path)
+        except SyntaxError as error:
+            raise MalformedObservations(
+                f"{path} line {error.lineno}: {error.msg}. Fix the syntax or indentation of your new text."
+            ) from None
+        except (ValueError, RecursionError, MemoryError):
+            raise MalformedObservations(f"{path} could not be parsed as Python.") from None
 
 
 def candidate_diff(tree, files):
@@ -182,6 +207,12 @@ def candidate_diff(tree, files):
     return diff
 
 
+def changed_lines(before, after):
+    """Line indexes in `after` that differ from `before`."""
+    matcher = difflib.SequenceMatcher(None, before, after, autojunk=False)
+    return [j1 for tag, _, _, j1, _ in matcher.get_opcodes() if tag != "equal"]
+
+
 def editing_evidence(tree, settings, evidence, chosen, files, terms):
     paths = list(dict.fromkeys([*files, *chosen, *evidence]))
     excerpts = {}
@@ -197,9 +228,11 @@ def editing_evidence(tree, settings, evidence, chosen, files, terms):
             lines = text.splitlines(keepends=True)
             hits = [i for i, line in enumerate(lines) if any(term in line.lower() for term in terms)]
             hits.sort(key=lambda i: not any("_" in term and term in lines[i].lower() for term in terms))
-            excerpts[path] = [
-                "".join(lines[max(0, i - 6) : i + 16])[:1500] for i in list(dict.fromkeys(hits[:3] + [0]))
-            ]
+            # A repair must see the candidate's changed lines to anchor on them, before any keyword match.
+            base = tree.text(path) if path in files else None
+            changed = changed_lines(base.splitlines(keepends=True), lines)[:3] if base else []
+            starts = list(dict.fromkeys(changed + hits[:3] + [0]))[:5]
+            excerpts[path] = ["".join(lines[max(0, i - 8) : i + 24])[:2500] for i in starts]
     return excerpts
 
 
@@ -533,9 +566,8 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
             status, proposed = model_stage(
                 edit_step, edit, edit_packet, ask, lambda reply: edit_result(reply, files, tree, settings)
             )
-        except MalformedObservations:
-            raise
         except InvalidAnswer as exc:
+            # Includes a format or syntax problem left after the stage's one correction: it spends this attempt.
             feedback = [str(exc)[:280]]
             state["feedback"] = feedback
             history.append({"attempt": attempt, "review": "invalid", "checks": {}})
