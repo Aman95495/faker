@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from goose.runner.agents import ClaudeCodeAgent, GooseAgent, make_agent
-from goose.runner.pipeline import pipeline
+from goose.runner.pipeline import model_stage, pipeline
 from goose.runner.progress import TransientError, load_flow
 from goose.runner.publish import Refusal
 
@@ -79,6 +79,44 @@ class GooseRecipeTests(unittest.TestCase):
         self.assertEqual(recipe["extensions"], [])
         embedded = json.loads(recipe["prompt"].split("Evidence packet:\n", 1)[1])
         self.assertEqual(embedded, packet)
+
+
+class TurnLimitTests(unittest.TestCase):
+    def test_spent_turns_get_one_repair_then_succeed(self):
+        def transcript(status, messages):
+            return subprocess.CompletedProcess(
+                [],
+                1 if status == "error" else 0,
+                json.dumps({"metadata": {"status": status}, "messages": messages}).encode(),
+                b"",
+            )
+
+        tool_call = {"type": "toolRequest", "toolCall": {"value": {"name": "todo__write"}}}
+        looped = transcript("error", [{"role": "assistant", "content": [tool_call]}] * 3)
+        answered = transcript(
+            "completed", [{"role": "assistant", "content": [{"type": "text", "text": json.dumps(OK)}]}]
+        )
+        settings = dict(CLAUDE, harness="goose", provider="google", key_env="GOOGLE_API_KEY")
+        packet = {"task": "t", "evidence": {"README.rst": "x"}, "handoffs": {}}
+        prompts, replies = [], [looped, answered]
+
+        def record(command, **_):
+            prompts.append(json.loads(Path(command[3]).read_text())["prompt"])
+            return replies.pop(0)
+
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.dict(os.environ, RUNNER_TEMP=temp, GOOSE_MODEL_API_KEY="k"),
+            patch("goose.runner.agents.subprocess.run", side_effect=record) as run,
+            patch("goose.runner.progress.time.sleep"),
+            redirect_stdout(io.StringIO()),
+        ):
+            agent = make_agent(Path(temp), settings)
+            reply = model_stage("repair-1", "repair", packet, agent, lambda reply: reply)
+        self.assertEqual(reply, OK)
+        self.assertEqual(run.call_count, 2)
+        self.assertIn("call no tools", prompts[1])
+        self.assertNotIn("call no tools", prompts[0])
 
 
 class FlowTests(unittest.TestCase):
