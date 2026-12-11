@@ -76,6 +76,14 @@ def test_positive_pyfloat_without_fractional_digits(left_digits, max_value):
     assert result == 1.0
 
 
+def test_pyfloat_negative_range():
+    faker = Faker()
+    Faker.seed(0)
+    # With min_value=-1 and max_value=1, we should see negative numbers
+    results = [faker.pyfloat(min_value=-1, max_value=1) for _ in range(100)]
+    assert any(x < 0 for x in results)
+
+
 def test_pyfloat_right_or_left_digit_overflow():
     max_float_digits = sys.float_info.dig
     faker = Faker()
