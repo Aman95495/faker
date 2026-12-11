@@ -1,4 +1,4 @@
-name: Goose maintenance
+name: Goose planning handoff diagnostic
 
 'on':
   workflow_dispatch:
@@ -18,13 +18,7 @@ jobs:
   work:
     name: Plan, edit, review and test
     runs-on: ubuntu-latest
-    timeout-minutes: 35
-    outputs:
-      base: ${{ steps.base.outputs.sha }}
-      digest: ${{ steps.pipeline.outputs.candidate_sha256 }}
-      publish: ${{ steps.pipeline.outputs.publish }}
-      tests_failing: ${{ steps.pipeline.outputs.tests_failing }}
-      artifact: ${{ steps.base.outputs.artifact }}
+    timeout-minutes: 6
     steps:
       - name: Verify dispatch
         env:
@@ -61,54 +55,11 @@ jobs:
           "$RUNNER_TEMP/goose-bin/goose" --version
           npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/goose-tools" \
             @modelcontextprotocol/server-filesystem@2.4.2
-      - name: Run staged Goose and isolated checks
+      - name: Verify one context handoff with Goose
         id: pipeline
         env:
           GOOSE_TASK: ${{ inputs.task }}
           GOOGLE_API_KEY: ${{ secrets.GOOSE_GEMINI_FREE_API_KEY }}
-        run: python3 -B goose/pipeline.py project-base "$RUNNER_TEMP/goose-candidate.json"
-      - name: Upload tested candidate
-        if: steps.pipeline.outputs.publish == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: ${{ steps.base.outputs.artifact }}
-          path: ${{ runner.temp }}/goose-candidate.json
-          if-no-files-found: error
-          retention-days: 1
-
-  publish:
-    name: Publish tested draft
-    needs: work
-    if: needs.work.outputs.publish == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    concurrency:
-      group: goose-publish-${{ github.run_id }}
-      cancel-in-progress: false
-    permissions:
-      contents: write
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.work.outputs.base }}
-          path: project-base
-          persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: ${{ needs.work.outputs.artifact }}
-          path: ${{ runner.temp }}/goose-artifact
-      - name: Validate candidate bytes and publish without executing them
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TESTED_DIGEST: ${{ needs.work.outputs.digest }}
         run: |
-          python3 -B goose/publish.py project-base "$RUNNER_TEMP/goose-artifact/goose-candidate.json" "$TESTED_DIGEST"
-      - name: Report failing checks after preserving the reviewed draft
-        if: needs.work.outputs.tests_failing == 'true'
-        run: |
-          echo "Goose outcome: tests failing after three attempts"
-          exit 1
+          python3 -B -m unittest discover -s goose -p test_handoffs.py
+          python3 -B goose/verify_handoff_on_runner.py project-base
