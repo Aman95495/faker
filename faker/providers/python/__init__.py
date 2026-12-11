@@ -187,6 +187,12 @@ class Provider(BaseProvider):
                 f"{sys.float_info.dig})",
             )
 
+        if min_value is not None and max_value is not None:
+            # When positive is True, we must ensure the result is positive.
+            if positive:
+                min_value = max(0, min_value)
+            return self.generator.random.uniform(float(min_value), float(max_value))
+
         sign = ""
         if (min_value is not None) or (max_value is not None):
             # Copy values to ensure we're not modifying the original values and thus going out of bounds
