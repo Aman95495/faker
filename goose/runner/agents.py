@@ -69,7 +69,7 @@ class MalformedObservations(InvalidAnswer, RepairableFormat):
 def prompt_packet(packet):
     # These delimiter pairs can occur only inside strings in serialized JSON. Escaping them keeps template engines
     # (Goose renders recipe prompts) from interpreting packet text.
-    return re.sub(r"\{(?=[{%#])", lambda _: r"{", json.dumps(packet, ensure_ascii=False))
+    return re.sub(r"\{(?=[{%#])", lambda _: r"\u007b", json.dumps(packet, ensure_ascii=False))
 
 
 def parse_reply(text):

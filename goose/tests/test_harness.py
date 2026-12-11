@@ -11,7 +11,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from goose.runner.agents import ClaudeCodeAgent, make_agent
+from goose.runner.agents import ClaudeCodeAgent, GooseAgent, make_agent
 from goose.runner.pipeline import pipeline
 from goose.runner.progress import TransientError, load_flow
 from goose.runner.publish import Refusal
@@ -61,6 +61,24 @@ class ClaudeCodeTests(unittest.TestCase):
         error, _ = self.call(auth)
         self.assertIsInstance(error, Refusal)
         self.assertIn("authentication", str(error))
+
+
+class GooseRecipeTests(unittest.TestCase):
+    def test_packet_text_cannot_become_recipe_template_syntax(self):
+        # Faker evidence is full of format strings such as {{name}}; Goose would read them as recipe parameters.
+        packet = {"task": "t", "evidence": {"README.rst": "data_columns=('{{name}}', '{% x %}', '{# c #}')"}}
+        settings = dict(CLAUDE, harness="goose", provider="google", key_env="GOOGLE_API_KEY")
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.dict(os.environ, RUNNER_TEMP=temp, GOOSE_MODEL_API_KEY="k"),
+            patch("goose.runner.agents.subprocess.run") as run,
+        ):
+            GooseAgent(Path(temp), settings).run(Path(temp), "context", packet)
+            recipe = json.loads(Path(run.call_args.args[0][3]).read_text())
+        self.assertNotRegex(recipe["prompt"], r"\{[{%#]")
+        self.assertEqual(recipe["extensions"], [])
+        embedded = json.loads(recipe["prompt"].split("Evidence packet:\n", 1)[1])
+        self.assertEqual(embedded, packet)
 
 
 class FlowTests(unittest.TestCase):
