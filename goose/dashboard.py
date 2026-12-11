@@ -178,13 +178,42 @@ class Watcher:
 
 
 def page():
-    rows = "".join(
-        f'<li><button type="button" aria-expanded="false" aria-controls="detail-{stage}" data-stage="{stage}" disabled>'
-        f'<span class="mark" aria-hidden="true"></span><span class="stage-name">{html.escape(label)}</span>'
-        f'<span class="stage-status">Upcoming</span></button><div class="detail" id="detail-{stage}" hidden></div></li>'
+    nodes = {
+        stage: (
+            f'<div class="node"><span class="edge" aria-hidden="true"></span>'
+            f'<button type="button" aria-expanded="false" aria-controls="detail-{stage}" data-stage="{stage}" disabled>'
+            f'<span class="mark" aria-hidden="true">·</span><span>{html.escape(label)}</span>'
+            f'<span class="stage-status">Upcoming</span></button></div>'
+        )
+        for stage, label in STAGES
+    }
+    planning = "".join(nodes[stage] for stage, _ in STAGES[2:6])
+    graph = (
+        nodes["context"]
+        + nodes["brainstorm"]
+        + f'<section class="group" aria-label="Planning principles"><h2>Planning</h2>{planning}</section>'
+        + "".join(nodes[s] for s in ("plan-review", "edit", "change-review", "verification"))
+        + '<div class="branch"><div class="route"><span>Passed ↓</span>'
+        + nodes["publish"]
+        + "</div>"
+        + '<section class="group repair" aria-label="Bounded repair route"><h2>Review or tests fail ↴</h2>'
+        + "".join(
+            nodes[s]
+            for s in ("repair-1", "change-review-2", "verification-2", "repair-2", "change-review-3", "verification-3")
+        )
+        + '<p class="return">↶ Verified repair joins draft publication</p></section></div>'
+    )
+    panels = "".join(
+        f'<section id="detail-{stage}" aria-label="{html.escape(label)} details" hidden></section>'
         for stage, label in STAGES
     )
-    return (HERE / "dashboard.html").read_text(encoding="utf-8").replace("<!-- stages -->", rows).encode()
+    return (
+        (HERE / "dashboard.html")
+        .read_text(encoding="utf-8")
+        .replace("<!-- stages -->", graph)
+        .replace("<!-- inspector -->", panels)
+        .encode()
+    )
 
 
 def serve(repo, run, task, handshake):

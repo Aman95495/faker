@@ -24,7 +24,13 @@ for (const button of stages) {
   button.dataset.state = "upcoming";
   button.addEventListener("click", () => {
     const details = $(button.getAttribute("aria-controls"));
-    details.hidden = !details.hidden;
+    const open = details.hidden;
+    for (const node of stages) {
+      $(node.getAttribute("aria-controls")).hidden = true;
+      node.setAttribute("aria-expanded", "false");
+    }
+    details.hidden = !open;
+    $("inspector-empty").hidden = open;
     button.setAttribute("aria-expanded", String(!details.hidden));
   });
 }
@@ -53,15 +59,28 @@ function render(data) {
     button.querySelector(".mark").textContent = mark;
     const panel = $(button.getAttribute("aria-controls"));
     button.disabled = events.length === 0;
+    const fingerprint = JSON.stringify(events);
+    if (panel.dataset.fingerprint === fingerprint) continue;
+    panel.dataset.fingerprint = fingerprint;
+    const oldScroll = panel.scrollTop;
     panel.replaceChildren();
+    const summary = document.createElement("h3");
+    summary.textContent = "Summary";
+    panel.append(summary);
+    const verdict = document.createElement("p");
+    verdict.textContent = label;
+    panel.append(verdict);
     const history = document.createElement("p");
     history.className = "muted";
-    history.textContent = events.map((event) => event.message).join(" · ") || "This stage did not provide details.";
-    panel.append(history);
+    history.textContent = events.map((event) => [event.time ? new Date(event.time).toLocaleTimeString() : "", event.message].filter(Boolean).join(" · ")).join(" · ") || "This stage did not provide details.";
+    const attempts = document.createElement("h3");
+    attempts.textContent = "Attempts and errors";
+    panel.append(attempts, history);
     const details = new Map(events.flatMap((event) => event.details.map((detail) => [detail.title, detail.text])));
     for (const [title, body] of details) {
       const heading = document.createElement("h3");
-      heading.textContent = title;
+      const section = /response|summary/i.test(title) ? "Response" : /instructions/i.test(title) ? "Request" : "Context";
+      heading.textContent = section + " · " + title;
       const pre = document.createElement("pre");
       pre.textContent = body;
       panel.append(heading, pre);
@@ -72,6 +91,7 @@ function render(data) {
       unavailable.textContent = "No redacted request or validated response details are available.";
       panel.append(unavailable);
     }
+    panel.scrollTop = oldScroll;
   }
 }
 

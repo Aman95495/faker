@@ -4,48 +4,55 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Goose run dashboard</title>
 <style>
-  :root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; color: #e4eeed; background: #11191c; }
-  body { max-width: 58rem; margin: auto; padding: 2rem clamp(1rem, 4vw, 3rem) 4rem; }
-  h1 { font-size: clamp(1.7rem, 4vw, 2.5rem); margin: 0; }
-  p { margin: .4rem 0; }
-  a { color: #9bdacb; text-underline-offset: .2em; }
-  .summary { margin-bottom: 1.5rem; }
-  nav, #jobs { display: flex; flex-wrap: wrap; gap: .4rem 1rem; margin: .6rem 0; }
-  ol { list-style: none; padding: 0; display: grid; gap: .4rem; }
-  li { border: 1px solid #35494a; border-radius: .55rem; background: #192426; }
-  button { width: 100%; border: 0; border-radius: .55rem; display: grid; gap: .7rem; grid-template-columns: 1rem 1fr auto;
-    align-items: center; text-align: left; padding: .65rem .8rem; color: inherit; background: transparent; font: inherit; cursor: pointer; }
-  button:disabled { cursor: default; }
-  button[data-state="upcoming"] { color: #a5b7b8; }
-  button:focus-visible, a:focus-visible { outline: 2px solid #8ce3cf; outline-offset: 2px; }
-  button:not(:disabled):hover { background: #253738; }
-  .stage-status { font-size: .85rem; color: #b8c9c9; text-align: right; }
-  .mark { font-weight: bold; text-align: center; }
-  [data-state="succeeded"] .mark { color: #92e5be; }
-  [data-state="failed"] .mark, [data-state="stopped"] .mark { color: #ffa8a3; }
-  [data-state="clarification"] .mark, [data-state="retrying"] .stage-status { color: #ffcf85; }
-  [data-state="active"] .mark, [data-state="retrying"] .mark {
-    width: .72rem; height: .72rem; border: 2px solid #547071; border-top-color: #9beed5; border-radius: 50%;
-    animation: spin .85s linear infinite;
-  }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .mark { animation: none !important; } }
-  .detail { padding: .1rem .85rem .8rem 2.5rem; border-top: 1px solid #35494a; }
-  .detail h3 { font-size: .9rem; margin: .7rem 0 .2rem; }
-  pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 25rem; overflow: auto; margin: .25rem 0;
-    background: #101819; border-radius: .4rem; padding: .55rem; }
-  .muted { color: #b8c9c9; font-size: .88rem; }
+:root{color-scheme:dark;font:15px/1.5 system-ui,sans-serif;background:#101117;color:#ececf4}
+body{max-width:78rem;margin:auto;padding:clamp(.8rem,3vw,2.5rem)}
+h1{font-size:clamp(1.9rem,4vw,2.7rem);margin:0}
+h2{font-size: .78rem;text-transform:uppercase;letter-spacing:.1em;margin:0 0 .45rem;color:#acb1cd}
+p{margin:.4rem 0} a{color:#b9bcff} nav,#jobs{display:flex;flex-wrap:wrap;gap:.35rem 1rem;margin:.5rem 0}
+.layout{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:1rem;margin-top:1.25rem;align-items:start}
+.canvas,.inspector{border:1px solid #303244;border-radius:1rem;padding:clamp(.65rem,2vw,1.2rem);min-width:0}
+.canvas{background:#171821 radial-gradient(#303243 1px,transparent 1px) 0 0/17px 17px}
+.inspector{position:sticky;top:1rem;background:#191a24;max-height:calc(100vh - 4rem);overflow:auto}
+.node{min-width:0;display:grid;justify-items:center}
+.edge{display:block;height:1rem;width:2px;background:#767b9b;position:relative}
+.edge::after{content:"";position:absolute;bottom:0;left:-3px;border:4px solid transparent;border-top-color:#767b9b;border-bottom:0}
+.node:has(button[data-state=active],button[data-state=retrying])>.edge{background:linear-gradient(#505284,#a8a1ff,#505284);background-size:100% 200%;animation:flow .85s linear infinite}
+@keyframes flow{to{background-position:0 200%}}
+button{width:100%;min-height:2.6rem;display:grid;grid-template-columns:1rem minmax(0,1fr) auto;gap:.45rem;align-items:center;text-align:left;border-radius:.5rem;border:1px solid #565973;background:#242636;color:inherit;padding:.45rem .6rem;font:inherit;cursor:pointer}
+button:disabled{cursor:default;color:#a5a8bb;background:#1c1e2a;border-color:#37394e}
+button[aria-expanded=true]{outline:2px solid #b5afff;background:#343259}
+button:focus-visible,a:focus-visible{outline:2px solid #c7c0ff;outline-offset:3px}
+.stage-status{font-size:.72rem;text-align:right;color:#c1c2d3}
+.mark{font-weight:700;text-align:center}
+[data-state=succeeded] .mark{color:#8ee2b7}
+[data-state=failed] .mark,[data-state=stopped] .mark{color:#ff9f9f}
+[data-state=retrying] .stage-status,[data-state=clarification] .mark{color:#ffca80}
+[data-state=active] .mark,[data-state=retrying] .mark{width:.69rem;height:.69rem;border:2px solid #52557e;border-top-color:#b5afff;border-radius:50%;animation:spin .85s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.group{border:1px solid #4b4e6a;border-radius:.65rem;padding:.5rem;margin:.8rem 0 0;background:#222435a0}
+.group .node:first-of-type .edge{display:none}
+.branch{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.7rem;border-top:2px solid #767b9b;margin-top:1rem;padding-top:.4rem}
+.branch .group{margin:0}.route>span,.return{font-size:.76rem;color:#c2c3d7}
+.inspector section:not([hidden]){animation:reveal .22s ease-out}
+@keyframes reveal{from{opacity:0;transform:translateX(.6rem)}to{opacity:1;transform:none}}
+.inspector h3{font-size:.86rem;margin:1rem 0 .2rem;color:#c8caff}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#11121b;border-radius:.5rem;padding:.6rem;max-height:16rem;overflow:auto;margin:.2rem 0}
+.muted{color:#a8aac1}.summary{overflow-wrap:anywhere}
+@media(max-width:800px){.layout{grid-template-columns:minmax(0,1fr)}.inspector{position:static;max-height:none}}
+@media(max-width:480px){.branch button{grid-template-columns:.8rem minmax(0,1fr)}.branch .stage-status{grid-column:2;text-align:left}}
+@media(prefers-reduced-motion:reduce){*,*::after{animation:none!important}}
 </style>
 <script defer src="app.js"></script>
 <main>
-  <header class="summary">
-    <h1>Goose run</h1>
-    <p id="task"></p>
-    <p id="run-status" role="status">Waiting for GitHub Actions</p>
-    <nav aria-label="Run links" id="links"></nav>
-    <div id="jobs" aria-label="GitHub jobs"></div>
-    <p id="notice" class="muted">Waiting for the first cloud progress batch.</p>
-  </header>
-  <ol aria-label="Goose stages"><!-- stages --></ol>
+<header class="summary">
+<h1>Goose run</h1><p id="task"></p><p id="run-status" role="status">Waiting for GitHub Actions</p>
+<nav aria-label="Run links" id="links"></nav><div id="jobs" aria-label="GitHub jobs"></div>
+<p id="notice" class="muted">Waiting for the first cloud progress batch.</p>
+</header>
+<div class="layout">
+<section class="canvas" aria-label="Goose workflow flowchart"><!-- stages --></section>
+<aside class="inspector" aria-label="Stage inspector"><h2>Stage inspector</h2>
+<p id="inspector-empty" class="muted">Select a stage to inspect its execution.</p><!-- inspector --></aside>
+</div>
 </main>
 </html>
