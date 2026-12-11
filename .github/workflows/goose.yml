@@ -76,7 +76,11 @@ jobs:
           run-id: ${{ inputs.resume }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/goose-resume
+      - name: Read the configured agent harness
+        id: agent
+        run: echo "harness=$(python3 -B -m goose.runner.pipeline harness)" >> "$GITHUB_OUTPUT"
       - name: Install verified Goose and bounded evidence tool
+        if: steps.agent.outputs.harness == 'goose'
         run: |
           mkdir -p "$RUNNER_TEMP/goose-bin"
           archive="$RUNNER_TEMP/goose.tar.bz2"
@@ -87,6 +91,15 @@ jobs:
           "$RUNNER_TEMP/goose-bin/goose" --version
           npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/goose-tools" \
             @modelcontextprotocol/server-filesystem@2.4.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.agent.outputs.harness == 'claude-code'
+        with:
+          node-version: 22
+      - name: Install pinned Claude Code
+        if: steps.agent.outputs.harness == 'claude-code'
+        run: |
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/claude-code" @anthropic-ai/claude-code@2.1.341
+          DISABLE_AUTOUPDATER=1 "$RUNNER_TEMP/claude-code/node_modules/.bin/claude" --version
       - name: Install the pinned progress uploader
         run: |
           mkdir -p "$RUNNER_TEMP/goose-progress-deps"
@@ -101,7 +114,8 @@ jobs:
           GOOSE_TASK: ${{ inputs.task }}
           GOOSE_ANSWER: ${{ inputs.answer }}
           GOOSE_RESUME: ${{ inputs.resume && format('{0}/goose-resume/goose-checkpoint.json', runner.temp) || '' }}
-          GOOGLE_API_KEY: ${{ secrets.GOOSE_GEMINI_FREE_API_KEY }}
+          # GOOSE_GEMINI_FREE_API_KEY is the secret's earlier name, kept as a fallback.
+          GOOSE_MODEL_API_KEY: ${{ secrets.GOOSE_MODEL_API_KEY || secrets.GOOSE_GEMINI_FREE_API_KEY }}
       - name: Upload tested candidate
         if: steps.pipeline.outputs.publish == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

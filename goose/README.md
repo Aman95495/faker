@@ -1,5 +1,7 @@
 # Portable Goose maintenance runner
 
+A task goes in from the terminal or VS Code. A fresh GitHub Actions runner plans the change, edits it, reviews it and tests it in isolation, then opens a draft PR for a developer to review.
+
 Run from the repository root in any Bash terminal, including VS Code.
 
 ```sh
@@ -14,36 +16,87 @@ Tasks can be multi-line Markdown up to 12,000 characters, and answers up to 4,00
 
 The launcher uses the current branch's pushed runner and watches its exact GitHub Actions run. The candidate always starts from the repository's default branch at a pinned commit. A successful run prints the run link, checks and any draft PR link.
 
-## Install in a GitHub repository
+## Install in another repository
 
-1. Copy the `goose/` folder into a public GitHub.com repo that you control.
-2. Set the repo's documentation paths, edit scope, environment and tests in `goose/project.yml`.
-3. Run `bash goose/setup.sh`. Commit `goose/` and the generated `.github/workflows/goose.yml`, then review and merge those changes. GitHub registers the manual workflow on the default branch.
-4. Add the repository Actions secret `GOOSE_GEMINI_FREE_API_KEY` using a Gemini API key from a Google project without paid billing. Enable GitHub's repository permission for Actions to create pull requests if it is disabled. Only the publisher requests write access and it uses that permission solely to open drafts.
-5. Install Git, Bash and the authenticated GitHub CLI on the computer that dispatches the task. Use the command above from a pushed branch containing the runner.
+Everything Goose needs lives in `goose/`. To move it to another repository:
 
-The installer leaves a differing workflow file in place. When updating an existing Goose workflow, review the difference between the template and the installed copy, then explicitly bring them back in sync and commit. The default workflow and launcher have no dependency on VS Code, a repo name, language, account or default branch name. `GOOSE_DISPATCH_WORKFLOW` can point the launcher to a registered workflow filename for a pre-merge migration test.
+1. Copy the whole `goose/` folder into a **public** GitHub.com repository that you control. Both the workflow and the publisher refuse private repositories, because progress, checkpoints and candidates are published as public artifacts.
+2. Edit the per-repository files. These are the only files you are expected to change:
+
+   | File | Change it for each repo? | What it controls |
+   | --- | --- | --- |
+   | `project.yml` | **Yes, always** | `context`, `search` and `edit` paths, the Docker `image`, `setup` commands, `focused` and `full` checks, and `agent` (harness, provider, model, key variable, pacing) |
+   | `prompts/*.md` | Optional | Stage guidance. Add repo-specific rules here, or list an `AGENTS.md` in `context` |
+   | `flow.yml` | Optional | Which planning stages run, their order, and their roles |
+   | `install/goose.yml` | Only to pin a different harness version | The Actions workflow; `setup.sh` copies it to `.github/workflows/` |
+
+3. Run `bash goose/setup.sh`. It validates `project.yml` and `flow.yml`. It installs `install/goose.yml` and `install/goose-tests.yml` into `.github/workflows/`, and `install/vscode-tasks.json` as `.vscode/tasks.json` if that file does not exist yet. It never overwrites a workflow that differs; review the difference and copy it explicitly. Commit `goose/` and the installed files, then merge to the default branch. GitHub registers a manual workflow only from the default branch.
+4. Add the repository Actions secret `GOOSE_MODEL_API_KEY` with the API key of the configured provider. In **Settings → Actions → General**, allow GitHub Actions to create pull requests. Only the publish job gets write access, and it uses it only to open drafts.
+5. On the machine that dispatches tasks, install Git, Bash, Python 3 and the GitHub CLI (`gh auth login`). VS Code is optional.
+
+Outside `goose/`, check two repo-specific things:
+- **Packaging checks:** if the repo checks its source distribution (for example check-manifest or MANIFEST.in), exclude `goose/`. Faker does this in `tox.ini`.
+- **Test discovery:** if the repo's test runner collects from the repository root, keep it out of `goose/tests` (Faker sets `testpaths = tests` in `setup.cfg`).
+
+Nothing in `goose/` hardcodes a repository name, account, language, default branch or editor. `GOOSE_DISPATCH_WORKFLOW` can point the launcher to another registered workflow file for a migration test.
+
+## Models, providers and harnesses
+
+The `agent` block in `project.yml` chooses who does the model work:
+
+```json
+"agent": {"harness": "goose", "provider": "google", "model": "gemini-3.1-flash-lite", "key_env": "GOOGLE_API_KEY", "pace_seconds": 40}
+```
+
+- **Another provider through Goose:** Goose supports many providers. Change `provider`, `model` and `key_env`, for example `"provider": "anthropic", "model": "claude-sonnet-5-5", "key_env": "ANTHROPIC_API_KEY"` or `"provider": "openai", "key_env": "OPENAI_API_KEY"`. Put that provider's key in `GOOSE_MODEL_API_KEY`. The runner passes the key to the harness only under `key_env`.
+- **Claude Code instead of Goose:** set `"harness": "claude-code"`, a Claude model such as `"claude-haiku-5-5"`, and `"key_env": "ANTHROPIC_API_KEY"`. The workflow installs a pinned Claude Code. Each stage runs `claude -p --bare --tools ""` with no tools, MCP servers, settings files, `CLAUDE.md` or session storage, and the whole request on stdin.
+- **Pacing:** `pace_seconds` is the minimum gap between model calls. Keep it high on free tiers; set it to 0 for paid keys.
+
+**Adding another harness**, for example Aider or Codex CLI, means changing three places:
+1. In `runner/agents.py`, subclass `Agent`. Implement `run()`, which runs one call and returns the process result, and `reply()`, which extracts the final text. Optionally implement `diagnostics()` for errors the harness reports on stdout. Register the class in `HARNESSES`.
+2. Add its install step to `install/goose.yml`, conditioned on `steps.agent.outputs.harness`.
+3. Allow its name in the `harness` check in `runner/publish.py`.
+
+The pipeline only calls `agent(stage, packet)` and receives one JSON object. Prompts, retries, validation, checks, checkpoints and publishing do not change.
+
+Earlier versions read the secret `GOOSE_GEMINI_FREE_API_KEY`. The workflow still falls back to it when `GOOSE_MODEL_API_KEY` is not set.
+
+## Change the flow
+
+`flow.yml` lists the planning stages in order. Each stage has an `id`, a dashboard `label` and an optional `group`; consecutive stages in the same group are boxed together on the dashboard. Three roles tie planning to editing:
+
+- `files_from`: the stage whose `paths` choose the files the editor may change.
+- `edit_handoffs`: the stages whose outputs the editor and repair stages see.
+- `pr_notes`: the stages whose points appear in the draft PR.
+
+- **Add a stage:** create `prompts/<id>.md` and add `{"id": "<id>", "label": "..."}` to `plan` where it should run. The dashboard, progress events, resume and tests pick it up automatically.
+- **Edit a stage:** change its prompt file. Prompts must stay under 6,000 characters and must not contain `{{`, `{%` or `{#`; the tests enforce both.
+- **Remove or reorder stages:** change `plan`, and keep the roles pointing at stages that still exist. `setup.sh` and the tests reject a flow whose stage has no prompt, whose id is reserved, or whose roles name a missing stage.
+
+Every planning stage returns the same JSON handoff: `status`, 1 to 4 `points` and up to 6 cited `paths`. A status other than `ok` stops the run with a checkpoint. The steps after planning are fixed, because the runner's safety guarantees depend on them: edit, change review, isolated verification, at most two repairs, then publication. Only their prompts (`edit.md`, `repair.md`, `change-review.md`) can change.
 
 ## Folder layout
 
 ```text
 goose/
 ├── README.md        this guide
-├── project.yml      per-repository configuration: context, edit scope, image and checks
-├── workflow.yml     workflow template; setup.sh installs it as .github/workflows/goose.yml
+├── project.yml      per-repository configuration, including the agent harness and model
+├── flow.yml         planning stages, their order and roles
 ├── run.sh           local launcher (text, files, resume)
-├── setup.sh         installer and configuration check
+├── setup.sh         validates the configuration and installs the files under install/
 ├── prompts/         one Markdown file of guidance per model stage
+├── install/         files copied outside goose/: Goose workflow, Goose test workflow, VS Code tasks
 ├── runner/          code that runs in GitHub Actions
 │   ├── action.yml, relay.mjs, package*.json   local action that streams redacted progress
 │   ├── pipeline.py  plan, edit, review and verify, plus checkpoints
-│   ├── publish.py   revalidate the tested candidate and open the draft
-│   └── progress.py  shared event schema, redaction, retry budget and task-text rules
+│   ├── agents.py    harness adapters: Goose and Claude Code
+│   ├── publish.py   project.yml validation; revalidates the tested candidate and opens the draft
+│   └── progress.py  flow loading, event schema, redaction, retry budget and task-text rules
 ├── dashboard/       local viewer: server.py, index.html, app.js
 └── tests/           python3 -m unittest discover -s goose/tests -t .   and   node goose/tests/test_dashboard.mjs
 ```
 
-The Python code is a package. Run it from the repository root with `python3 -m goose.runner.pipeline`, `goose.runner.publish` or `goose.dashboard.server`. `.github/workflows/goose-tests.yml` runs the tests and checks that the installed workflow still matches `workflow.yml`.
+The Python code is a package. Run it from the repository root with `python3 -m goose.runner.pipeline`, `goose.runner.publish` or `goose.dashboard.server`. The Goose test workflow runs the tests and fails if an installed file differs from its template in `install/`.
 
 ## Resume a stopped run
 
@@ -59,9 +112,9 @@ The config uses JSON syntax, a subset of YAML, so setup only needs Python 3. `co
 
 Set `image` to a trusted Linux Docker image with `/bin/sh` and `/usr/bin/env`. Prefer an image digest for reproducibility. Define `setup`, `focused` and `full` as lists of literal command argument arrays. No shell expansion runs on those arguments. The optional setup runs in a network-enabled container with a clean, read-only checkout at `/repo`. It installs dependencies into the image. Each check then runs in a fresh unprivileged container with no network, a read-only candidate at `/repo` and writable `/tmp` for caches or temporary output. Test fixtures must work under those conditions. Base snapshots support regular-file Git trees without symlinks, submodules or content-changing archive attributes.
 
-Edit the Markdown files in `goose/prompts/` to add local skill or checklist text. Each prompt is at most 6,000 characters and must not contain `{{`, `{%` or `{#`, because Goose renders recipe prompts as templates. The tests enforce both rules. To add or reorder planning calls, add the corresponding Markdown file and change `PLAN_STAGES` in `runner/pipeline.py`.
+To change the prompts or stages, see [Change the flow](#change-the-flow).
 
-The stages follow a blueprint like the one Stripe describes for its Minions agents: deterministic steps (context collection, scope validation, isolated checks, publication) alternate with agent steps that have narrow inputs and a bounded number of repair rounds, and the result is handed to a human as a draft PR. The planning prompts adapt the four principles in [andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills) (think before coding, simplicity first, surgical changes, goal-driven execution). The brainstorm, plan-review, edit, repair and change-review prompts adapt practices from [obra/superpowers](https://github.com/obra/superpowers): brainstorming, writing-plans, test-driven-development, systematic-debugging, requesting-code-review and verification-before-completion. Both sources are MIT licensed. The prompts are rewritten to fit each stage's JSON contract. Each call has its own isolated Goose session. It receives selected public excerpts and validated handoffs. Goose proposes small, exact text substitutions and the runner applies them to temporary test snapshots. The model's only tool reads its bounded evidence packet.
+The stages follow a blueprint like the one Stripe describes for its Minions agents: deterministic steps (context collection, scope validation, isolated checks, publication) alternate with agent steps that have narrow inputs and a bounded number of repair rounds, and the result is handed to a human as a draft PR. The planning prompts adapt the four principles in [andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills) (think before coding, simplicity first, surgical changes, goal-driven execution). The brainstorm, plan-review, edit, repair and change-review prompts adapt practices from [obra/superpowers](https://github.com/obra/superpowers): brainstorming, writing-plans, test-driven-development, systematic-debugging, requesting-code-review and verification-before-completion. Both sources are MIT licensed. The prompts are rewritten to fit each stage's JSON contract. Each call is a separate, isolated harness session. It receives selected public excerpts and validated handoffs. The model proposes small, exact text substitutions and the runner applies them to temporary test snapshots. The model has at most one tool, which reads its bounded evidence packet.
 
 ## Outcomes
 
@@ -71,7 +124,7 @@ The stages follow a blueprint like the one Stripe describes for its Minions agen
 
 Each run has a unique branch and reruns reuse any draft already created for that run. Tests run without provider credentials or GitHub write access. A fresh publisher checks the candidate digest and scope, applies it as data and never executes it. Review the draft and its exact tested SHA before merging. A repo that requires human approval should enforce it through GitHub's branch protection or rulesets.
 
-Use only public, non-sensitive task text and evidence. Google's terms allow some free-tier inputs and outputs to be reviewed or used to improve products. Gemini 3.1 Flash-Lite is available free of charge on the free tier, with limits shared by project. Separate runs can overlap, so concurrent tasks can hit quotas. This runner paces calls and retries a transient provider failure once. See [Gemini pricing](https://aistudio.google.com/docs/pricing#gemini-3.1-flash-lite), [rate limits](https://aistudio.google.com/docs/rate-limits) and [terms](https://aistudio.google.com/docs/terms).
+Use only public, non-sensitive task text and evidence. Check your provider's data terms. With the default free Gemini tier, Google's terms allow some free-tier inputs and outputs to be reviewed or used to improve products. Gemini 3.1 Flash-Lite is available free of charge on the free tier, with limits shared by project. Separate runs can overlap, so concurrent tasks can hit quotas. This runner paces calls and retries a transient provider failure once. See [Gemini pricing](https://aistudio.google.com/docs/pricing#gemini-3.1-flash-lite), [rate limits](https://aistudio.google.com/docs/rate-limits) and [terms](https://aistudio.google.com/docs/terms).
 
 ## Run dashboard
 

@@ -84,7 +84,20 @@ def matches(path, patterns):
 def config():
     try:
         value = json.loads((GOOSE / "project.yml").read_text(encoding="utf-8"))
-        if value.keys() != {"context", "search", "edit", "image", "setup", "focused", "full"}:
+        if value.keys() != {"context", "search", "edit", "image", "setup", "focused", "full", "agent"}:
+            raise ValueError
+        agent = value["agent"]
+        if (
+            not isinstance(agent, dict)
+            or agent.keys() != {"harness", "provider", "model", "key_env", "pace_seconds"}
+            or agent["harness"] not in ("goose", "claude-code")
+            or not re.fullmatch(r"[a-z0-9_-]{1,40}", str(agent["provider"]))
+            or not re.fullmatch(r"[A-Za-z0-9._:/@-]{1,100}", str(agent["model"]))
+            or not re.fullmatch(r"[A-Z][A-Z0-9_]{1,60}", str(agent["key_env"]))
+            or agent["key_env"] in ("PATH", "HOME")
+            or type(agent["pace_seconds"]) is not int
+            or not 0 <= agent["pace_seconds"] <= 300
+        ):
             raise ValueError
         for key in ("context", "search", "edit"):
             if not isinstance(value[key], list) or not 1 <= len(value[key]) <= 30:

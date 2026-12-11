@@ -2,6 +2,7 @@
 
 import html
 import io
+import itertools
 import json
 import re
 import secrets
@@ -16,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import urlopen
 
-from goose.runner.progress import MAX_ANSWER, MAX_TASK, STAGES, STATUS, safe_text, text_error
+from goose.runner.progress import FLOW, MAX_ANSWER, MAX_TASK, STAGES, STATUS, safe_text, text_error
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -188,12 +189,17 @@ def page():
         )
         for stage, label in STAGES
     }
-    planning = "".join(nodes[stage] for stage, _ in STAGES[2:6])
+    # Consecutive plan stages that share a flow.yml group are boxed together.
+    graph = ""
+    for group, members in itertools.groupby(FLOW["plan"], key=lambda stage: stage.get("group")):
+        inner = "".join(nodes[stage["id"]] for stage in members)
+        if group:
+            label = html.escape(group)
+            inner = f'<section class="group" aria-label="{label}"><h2>{label}</h2>{inner}</section>'
+        graph += inner
     graph = (
-        nodes["context"]
-        + nodes["brainstorm"]
-        + f'<section class="group" aria-label="Planning principles"><h2>Planning</h2>{planning}</section>'
-        + "".join(nodes[s] for s in ("plan-review", "edit", "change-review", "verification"))
+        graph
+        + "".join(nodes[s] for s in ("edit", "change-review", "verification"))
         + '<div class="branch"><div class="route"><span>Passed ↓</span>'
         + nodes["publish"]
         + "</div>"

@@ -1,0 +1,14 @@
+{
+  "plan": [
+    {"id": "context", "label": "Project context"},
+    {"id": "brainstorm", "label": "Brainstorming"},
+    {"id": "think-before-coding", "label": "Think before coding", "group": "Planning"},
+    {"id": "simplicity-first", "label": "Simplicity first", "group": "Planning"},
+    {"id": "surgical-changes", "label": "Surgical changes", "group": "Planning"},
+    {"id": "goal-driven-execution", "label": "Goal-driven execution", "group": "Planning"},
+    {"id": "plan-review", "label": "Plan review"}
+  ],
+  "files_from": "surgical-changes",
+  "edit_handoffs": ["surgical-changes", "goal-driven-execution", "plan-review"],
+  "pr_notes": ["surgical-changes", "goal-driven-execution"]
+}

@@ -1,4 +1,11 @@
 {
+  "agent": {
+    "harness": "goose",
+    "provider": "google",
+    "model": "gemini-3.1-flash-lite",
+    "key_env": "GOOGLE_API_KEY",
+    "pace_seconds": 40
+  },
   "context": ["README.rst", "CONTRIBUTING.rst", "tox.ini"],
   "search": ["docs/**/*.rst", "faker/**/*.py", "tests/**/*.py"],
   "edit": ["README.rst", "docs/**/*.rst", "faker/**/*.py", "tests/**/*.py"],

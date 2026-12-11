@@ -11,11 +11,13 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from goose.runner.pipeline import Goose, InvalidAnswer, MalformedObservations, model_stage, pipeline
+from goose.runner.agents import GooseAgent
+from goose.runner.pipeline import InvalidAnswer, MalformedObservations, model_stage, pipeline
 from goose.runner.publish import Refusal
 
 EVIDENCE = {"README.rst": "Locale names are normalized."}
 SETTINGS = {"edit": ["README.rst"], "focused": [], "full": []}
+AGENT = {"harness": "goose", "provider": "google", "model": "m", "key_env": "GOOGLE_API_KEY", "pace_seconds": 0}
 VALID = {"status": "ok", "paths": ["README.rst"], "points": ["Document locale normalization."]}
 
 
@@ -98,18 +100,18 @@ class PlanningHandoffTests(unittest.TestCase):
             return subprocess.CompletedProcess([], 0, json.dumps(transcript).encode(), b"")
 
         packet = {"task": "Public task", "evidence": EVIDENCE, "handoffs": {}}
-        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, RUNNER_TEMP=temp, GOOGLE_API_KEY="mock"):
-            ask = Goose(Path(temp))
-            with patch("goose.runner.pipeline.time.sleep"), redirect_stdout(io.StringIO()):
+        with tempfile.TemporaryDirectory() as temp, patch.dict(
+            os.environ, RUNNER_TEMP=temp, GOOSE_MODEL_API_KEY="mock"
+        ):
+            ask = GooseAgent(Path(temp), AGENT)
+            with patch("goose.runner.agents.time.sleep"), redirect_stdout(io.StringIO()):
                 with patch(
-                    "goose.runner.pipeline.subprocess.run",
+                    "goose.runner.agents.subprocess.run",
                     side_effect=[completed('{"status":'), completed(json.dumps(VALID))],
                 ) as run:
                     self.assertEqual(model_stage("edit", "edit", packet, ask, lambda reply: reply), VALID)
                     self.assertEqual(run.call_count, 2)
-                with patch(
-                    "goose.runner.pipeline.subprocess.run", return_value=completed('{"status":"unsafe",')
-                ) as run:
+                with patch("goose.runner.agents.subprocess.run", return_value=completed('{"status":"unsafe",')) as run:
                     with self.assertRaisesRegex(Refusal, "malformed stop"):
                         model_stage("edit", "edit", packet, ask, lambda reply: reply)
                     run.assert_called_once()

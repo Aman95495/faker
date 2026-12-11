@@ -50,7 +50,7 @@ function render(data) {
     const events = data.events.filter((event) => event.stage === button.dataset.stage);
     const recent = events.at(-1);
     const noEventsFailure = terminal && !data.events.length && data.conclusion !== "success"
-      && button.dataset.stage === "context";
+      && button === stages[0];
     let state = recent?.status || (noEventsFailure ? "failed" : terminal ? "skipped" : "upcoming");
     if (terminal && ["active", "retrying"].includes(state)) state = "stopped";
     const [label, mark] = statuses[state] || statuses.upcoming;

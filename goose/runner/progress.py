@@ -5,14 +5,11 @@ import os
 import re
 import time
 
-STAGES = (
-    ("context", "Project context"),
-    ("brainstorm", "Brainstorming"),
-    ("think-before-coding", "Think before coding"),
-    ("simplicity-first", "Simplicity first"),
-    ("surgical-changes", "Surgical changes"),
-    ("goal-driven-execution", "Goal-driven execution"),
-    ("plan-review", "Plan review"),
+from pathlib import Path
+
+GOOSE = Path(__file__).resolve().parents[1]
+# Stages after planning are fixed: the runner owns edit, review, verification, repair and publication.
+FIXED_STAGES = (
     ("edit", "Implementation"),
     ("change-review", "Change review"),
     ("verification", "Verification"),
@@ -24,10 +21,47 @@ STAGES = (
     ("verification-3", "Verify repair 2"),
     ("publish", "Draft publication"),
 )
+STAGE_ID = re.compile(r"[a-z][a-z0-9-]{1,39}")
+
+
+def load_flow(path=GOOSE / "flow.yml"):
+    """Read and validate the planning flow. See "Change the flow" in goose/README.md."""
+    try:
+        flow = json.loads(Path(path).read_text(encoding="utf-8"))
+        if not isinstance(flow, dict) or flow.keys() != {"plan", "files_from", "edit_handoffs", "pr_notes"}:
+            raise ValueError("expected keys plan, files_from, edit_handoffs and pr_notes")
+        plan = flow["plan"]
+        if not isinstance(plan, list) or not 1 <= len(plan) <= 12:
+            raise ValueError("plan must list 1 to 12 stages")
+        reserved = {stage for stage, _ in FIXED_STAGES} | {"repair"}
+        for stage in plan:
+            if not isinstance(stage, dict) or not {"id", "label"} <= stage.keys() <= {"id", "label", "group"}:
+                raise ValueError("each plan stage needs id and label, and may have group")
+            if not isinstance(stage["id"], str) or not STAGE_ID.fullmatch(stage["id"]) or stage["id"] in reserved:
+                raise ValueError(f"invalid or reserved stage id {stage['id']!r}")
+            for key in ("label", "group"):
+                if key in stage and (not isinstance(stage[key], str) or not 0 < len(stage[key]) <= 40):
+                    raise ValueError(f"{stage['id']}: {key} must be 1 to 40 characters")
+            if not (GOOSE / "prompts" / f"{stage['id']}.md").is_file():
+                raise ValueError(f"missing prompt goose/prompts/{stage['id']}.md")
+        ids = [stage["id"] for stage in plan]
+        if len(set(ids)) != len(ids):
+            raise ValueError("stage ids must be unique")
+        roles = [flow["files_from"], *flow["edit_handoffs"], *flow["pr_notes"]]
+        if any(role not in ids for role in roles) or not flow["edit_handoffs"]:
+            raise ValueError("files_from, edit_handoffs and pr_notes must name plan stages")
+    except (OSError, TypeError, KeyError, ValueError) as exc:
+        raise ValueError(f"Invalid goose/flow.yml: {exc}") from None
+    return flow
+
+
+FLOW = load_flow()
+PLAN_STAGES = tuple(stage["id"] for stage in FLOW["plan"])
+STAGES = tuple((stage["id"], stage["label"]) for stage in FLOW["plan"]) + FIXED_STAGES
 STATUS = {"active", "retrying", "succeeded", "failed", "skipped", "clarification", "stopped"}
 SECRET = re.compile(
     r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|(?:gh[pousr]_[A-Za-z0-9]{30,}"
-    r"|github_pat_[A-Za-z0-9_]{30,}|AIza[A-Za-z0-9_-]{35}|AKIA[A-Z0-9]{16})"
+    r"|github_pat_[A-Za-z0-9_]{30,}|AIza[A-Za-z0-9_-]{35}|AKIA[A-Z0-9]{16}|sk-(?:ant-|proj-)?[A-Za-z0-9_-]{32,})"
 )
 PRIVATE = re.compile(
     r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|"
@@ -37,6 +71,10 @@ PRIVATE = re.compile(
 
 MAX_TASK = 12_000
 MAX_ANSWER = 4_000
+
+
+def log(label, message):
+    print(f"Goose {label}: {message}", flush=True)
 
 
 def safe_text(text, max_chars):
