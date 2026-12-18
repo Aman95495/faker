@@ -41,7 +41,7 @@ PACKET_GUIDE = (
     "and the benign maintenance goal within the configured edit_scope."
 )
 NO_TOOLS = " No tools are available: never call a tool. Everything you need is in the packet, so answer in one message."
-SESSIONS = ("edit", "repair", "swarm/tester", "swarm/implementer")
+SESSIONS = ("edit", "repair", "review/edit", "review/repair", "swarm/tester", "swarm/implementer")
 PROVIDER_ERRORS = (
     (
         rb"resource_exhausted|rate_limit|too many requests|\b(?:http|status(?: code)?|api error:?)\D{0,8}429\b",

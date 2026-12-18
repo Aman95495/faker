@@ -28,6 +28,15 @@ def page(nodes, after=None):
 
 
 class Threads(unittest.TestCase):
+    def test_pending_is_retried_without_losing_receipt(self):
+        key = pending(conversation(), bool)["key"]
+        digest = "d" * 64
+        bot = dict(
+            human(f"Reply\\n<!-- goose-pending:{key}:{digest} -->"),
+            author={"__typename": "Bot", "login": "github-actions"},
+        )
+        self.assertEqual(pending(conversation(human(), bot), bool)["last_pending"], digest)
+
     def test_replies_are_idempotent_but_new_feedback_reopens_work(self):
         thread = conversation()
         key = pending(thread, bool)["key"]

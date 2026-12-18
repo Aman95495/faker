@@ -12,7 +12,7 @@ The objective is to measure whether orchestration improves a free Gemini model o
 ## Implementation
 - [x] Stage-specific inputs and validated outputs, evidence, requirement tracking and checkpoint compatibility.
 - [ ] Separate singleAgent, multiAgent and reviewAddressAgent prompts and contracts.
-- [ ] Dedicated review workflow with grouped feedback, explanation, verification, bounded editing, clarification, disagreement, evidence-backed replies and outstanding work tracking.
+- [x] Dedicated review workflow with grouped feedback, explanation, verification, bounded editing, clarification, disagreement, evidence-backed replies and outstanding work tracking.
 - [ ] Manager-selected specialists with isolated assignments, read/write/test policy, private worker contexts, manager memory and bounded calls. Keep independent review and tests mandatory.
 - [ ] Human-readable event timeline, comments, instructions, decisions, file and line changes, test results, dynamic specialist assignments and optional raw data.
 - [ ] Verify permissions, failure handling, setup, package checks, documentation, browser interactions and CI. Commit tested phases locally before publishing.

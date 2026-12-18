@@ -89,6 +89,12 @@ def publish_review(tree, payload):
         item = next((entry for entry in live["items"] if entry["key"] == key), None)
         if not item:
             continue
+        receipt = "goose-review:" + key
+        if key in payload.get("outstanding", []):
+            digest = hashlib.sha256((head + answer).encode()).hexdigest()
+            if item.get("last_pending") == digest:
+                continue
+            receipt = f"goose-pending:{key}:{digest}"
         root = int(item["root"])
         inline = item["kind"] == "discussion_r"
         anchor = "discussion_r" if inline else item["kind"] + "-"
@@ -101,7 +107,7 @@ def publish_review(tree, payload):
         )
         body = (
             f"[Review feedback]({link})\n\n{quoted(answer)}\n\n{evidence} "
-            f"[Run](https://github.com/{repo}/actions/runs/{run})\n\n<!-- goose-review:{key} -->"
+            f"[Run](https://github.com/{repo}/actions/runs/{run})\n\n<!-- {receipt} -->"
         )
         api(f"repos/{repo}/{endpoint}", "POST", {"body": body})
         emit("publish", "active", f"Replied to {link}", [("Reply", answer)])

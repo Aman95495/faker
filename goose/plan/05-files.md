@@ -110,3 +110,5 @@ cmp goose/install/goose-tests.yml .github/workflows/goose-tests.yml
 ### Swarm phase 3 · Dispatch
 
 [test_launcher.py](../tests/test_launcher.py) exercises the real launcher using temporary Git and GitHub stand-ins.
+
+Review prompts in `reviewAddressAgent/` include group (reconcile feedback), edit and repair (target the review), change-review (independent diff gate) and verify (answer from actual checks). The shared implementation loop runs only after triage.

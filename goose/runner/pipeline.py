@@ -542,7 +542,17 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
             return None, f"plan {result['status']}"
         handoffs[stage] = result
     packet["requirements"] = contracts.criteria(handoffs)
-    chosen = handoffs[FLOW["files_from"]]["paths"]
+    return implement(tree, settings, packet, ask, checks, state, team)
+
+
+def implement(tree, settings, packet, ask, checks, state, team=None, review_round=False):
+    """Shared safety and test gates after a strategy has accepted a plan."""
+    handoffs, evidence, task = packet["handoffs"], packet["evidence"], packet["task"]
+    feedback, failures = state.get("feedback", []), state.get("failures", {})
+    dedicated = review_round or team is not None
+    chosen = list(evidence) if dedicated else handoffs[FLOW["files_from"]]["paths"]
+    prefix = "review/" if review_round else ""
+
     history, files, workspace = [], {}, None
     for attempt in range(1, 4):
         log("attempt", f"{attempt} of 3")
@@ -555,7 +565,7 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
         session_packet = dict(
             packet,
             evidence={path: excerpt for path, excerpt in evidence.items() if path in chosen},
-            handoffs={stage: handoffs[stage] for stage in FLOW["edit_handoffs"]},
+            handoffs=handoffs if dedicated else {stage: handoffs[stage] for stage in FLOW["edit_handoffs"]},
             diff=candidate_diff(tree, files) if files else "",
             failed_checks=failures,
             review=feedback,
@@ -568,7 +578,7 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
                     finish_handoff(edit_step, reply)
                     return None, "coordinator " + reply["status"]
             else:
-                reply = model_stage(edit_step, edit, session_packet, ask, session_result, workspace=workspace)
+                reply = model_stage(edit_step, prefix + edit, session_packet, ask, session_result, workspace=workspace)
         except (InvalidAnswer, TransientError) as exc:
             # An unusable final message or a provider outage after the retries: the files the session left still
             # count below. With no files there is nothing to judge, so a provider outage still ends the run.
@@ -621,7 +631,7 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
         diff = candidate_diff(tree, files)
         review = model_stage(
             review_step,
-            "change-review",
+            prefix + "change-review",
             dict(packet, diff=diff),
             ask,
             lambda reply: contracts.validate(
@@ -654,7 +664,9 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
         history.append({"attempt": attempt, "review": review["status"], "checks": results})
         if review["status"] == "ok" and (not failures or attempt == 3):
             outcome = "tests_failing" if failures else "passed"
-            notes = [point for stage in FLOW["pr_notes"] for point in handoffs[stage]["points"]]
+            notes = [
+                point for stage in (handoffs if dedicated else FLOW["pr_notes"]) for point in handoffs[stage]["points"]
+            ]
             result = {
                 "base": tree.sha,
                 "files": files,
@@ -712,6 +724,11 @@ def main():
             "change-review",
             "review/triage",
             "review/answer",
+            "review/group",
+            "review/edit",
+            "review/repair",
+            "review/change-review",
+            "review/verify",
             "swarm/coordinate",
             "swarm/tester",
             "swarm/implementer",

@@ -1,0 +1,1 @@
+Independently compare the complete diff with the current PR and every request. Reject partial fixes, stale or blindly copied suggestions, scope creep and weakened checks. Return revise with specific actionable findings or ok with evidence.
