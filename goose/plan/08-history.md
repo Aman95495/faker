@@ -127,3 +127,11 @@ Replaced the metro map with a chronological stage view, six-role swarm canvas an
 ## Give the mascots independent 3D movement
 
 The local WebGL renderer builds the Goose characters from parametric surfaces. Head, beak, eyes, wings and props move separately, with a smile on selection. No external 3D library, hosted assets or credentials are required. The viewer retains the lightweight image fallback and motion controls.
+
+## December 2026 · Workflow redesign
+
+- Preserved the pre-change baseline and separated the three prompt families. Added ordered planning contracts, acceptance IDs and checkpoint version 2.
+- Replaced general planning for PR comments with intent triage, grouped edits, evidence-based answers and pending receipts.
+- Replaced fixed swarm planning with manager-selected investigations. Removed peer workspace synchronization and interactive specialist test execution. Independent integration checks remain mandatory.
+- Added structured activity, readable prior handoffs and locally fetched publication previews. Checked recorded review events and synthetic single and swarm runs in Chrome at 1440 and 390 pixels.
+- Track the controlled trials in [the delivery checklist](10-delivery.md).

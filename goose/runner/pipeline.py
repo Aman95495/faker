@@ -442,14 +442,21 @@ def model_stage(display, stage, packet, ask, validate, workspace=None):
     instructions = contracts.prompt(stage).read_text(encoding="utf-8")
     contract = SESSION_CONTRACT if workspace else HANDOFF_CONTRACT
     request = packet["task"] + "".join(f"\n\nClarification: {text}" for text in packet.get("clarifications", []))
-    details = [("Task and stage instructions", request + "\n\n" + instructions + "\n\n" + contract)]
+    guidance = instructions + "\n" + contracts.rule(stage, packet["handoffs"])
+    if workspace and stage.startswith("swarm/"):
+        contract = contract.replace(" and the focused checks pass", "")
+    details = [
+        ("Task", request),
+        ("Stage instructions", guidance + "\n" + contract),
+        ("Context paths", "\n".join(packet["evidence"])),
+    ]
     if stage == PLAN_STAGES[0]:
-        excerpts = "\n\n".join(f"{path}\n{text}" for path, text in packet["evidence"].items())
-        details.append(("Repository excerpts", excerpts))
-    else:
-        details.append(("Context paths", "\n".join(packet["evidence"])))
-        if packet["handoffs"]:
-            details.append(("Validated handoffs sent as context", json.dumps(packet["handoffs"], indent=2)))
+        details.append(
+            ("Repository excerpts", "\n\n".join(f"{path}\n{text}" for path, text in packet["evidence"].items()))
+        )
+    if packet["handoffs"] or "requests" in packet or "feedback" in packet:
+        used = {key: packet[key] for key in ("handoffs", "requirements", "requests", "feedback") if packet.get(key)}
+        emit(display, "active", "Reading prior decisions", [("Stage context", json.dumps(used, ensure_ascii=False))])
     if "diff" in packet:
         feedback = {
             "changed locations": [
@@ -458,7 +465,12 @@ def model_stage(display, stage, packet, ask, validate, workspace=None):
             "test feedback": packet.get("failed_checks", {}),
             "review feedback": packet.get("review", []),
         }
-        details.append(("Earlier candidate feedback", json.dumps(feedback, indent=2)))
+        emit(
+            display,
+            "active",
+            "Inspecting prior changes",
+            [("Earlier candidate feedback", json.dumps(feedback, indent=2))],
+        )
     emit(display, "active", "Starting the agent session" if workspace else "Preparing the model request", details)
 
     def invoke(correction):

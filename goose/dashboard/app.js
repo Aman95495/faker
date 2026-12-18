@@ -57,22 +57,35 @@ const Goose = (() => {
     const own = new Map(manifest.stages.map((stage) => [stage.id, []]));
     for (const event of events) own.get(event.stage)?.push(event);
     const terminal = data.status === "completed";
-    const stages = manifest.stages.map((stage, index) => {
-      const list = own.get(stage.id);
-      let state = list.at(-1)?.status || "upcoming";
-      if (!list.length && terminal)
-        state = !events.length && index === 0 && data.conclusion !== "success" ? "failed" : "skipped";
-      if (terminal && (state === "active" || state === "retrying")) state = "stopped";
-      return {
-        ...stage,
-        short: shortLabel(stage),
-        events: list,
-        state,
-        reached: list.length > 0,
-        start: list[0]?.time,
-        end: list.at(-1)?.time,
-      };
-    });
+    const compact =
+      (data.review || data.mode === "swarm") && !manifest.plan.slice(1).some((id) => own.get(id)?.length);
+    const planned = compact ? manifest.plan.slice(0, 1) : manifest.plan;
+    const stages = manifest.stages
+      .filter((s) => !manifest.plan.includes(s.id) || planned.includes(s.id))
+      .map((stage, index) => {
+        if (compact && index === 0)
+          stage = {
+            ...stage,
+            label: data.review ? "Review triage" : "Manager & specialists",
+            about: data.review
+              ? "Assess requests on the current PR head."
+              : "Delegate private assignments, consolidate findings and review the plan.",
+          };
+        const list = own.get(stage.id);
+        let state = list.at(-1)?.status || "upcoming";
+        if (!list.length && terminal)
+          state = !events.length && index === 0 && data.conclusion !== "success" ? "failed" : "skipped";
+        if (terminal && (state === "active" || state === "retrying")) state = "stopped";
+        return {
+          ...stage,
+          short: shortLabel(stage),
+          events: list,
+          state,
+          reached: list.length > 0,
+          start: list[0]?.time,
+          end: list.at(-1)?.time,
+        };
+      });
     const byId = new Map(stages.map((stage) => [stage.id, stage]));
     const latest = events.length ? byId.get(events.at(-1).stage) : null;
     const working = latest && ["active", "retrying"].includes(latest.state) ? latest : null;
@@ -84,7 +97,7 @@ const Goose = (() => {
       .filter((stage) => stage.kind === "agent")
       .flatMap((stage) => stage.events.map((event) => parseTool(event.message)).filter(Boolean));
     const tests = tools.filter((tool) => tool.tool === "run_tests" && !/refused/.test(tool.result));
-    const main = [...manifest.plan, "edit", "change-review", "verification", "publish"];
+    const main = [...planned, "edit", "change-review", "verification", "publish"];
     return {
       stages,
       byId,
@@ -116,6 +129,18 @@ const Goose = (() => {
     } catch {
       return null;
     }
+  }
+
+  // Old runs combined instructions, thread JSON and task prose into one field.
+  function segments(text) {
+    return String(text)
+      .split("\n")
+      .map((line) => {
+        const value = line.startsWith("[") ? json(line) : null;
+        return Array.isArray(value) && value.length && value.every((t) => Array.isArray(t?.messages))
+          ? value
+          : line;
+      });
   }
 
   function messages(events) {
@@ -172,7 +197,7 @@ const Goose = (() => {
     for (const e of data.events) {
       const sent = messages([e])[0];
       if (sent) {
-        owners.set(e.stage, sent.sender);
+        owners.set(e.stage, sent.recipient === "team" ? sent.sender : sent.recipient);
         if (sent.sender === "orchestrator" && ["tester", "implementer"].includes(sent.recipient))
           owners.set(e.stage, sent.recipient);
       }
@@ -182,6 +207,7 @@ const Goose = (() => {
     const stage = model.current;
     if (model.live && ["active", "retrying"].includes(stage?.state)) {
       active =
+        owners.get(stage.id) ||
         manifest.roles?.[stage.id] ||
         (stage.id.startsWith("change-review")
           ? "reviewer"
@@ -195,7 +221,20 @@ const Goose = (() => {
       data.events.some((e) => e.details?.some((d) => d.title === "Execution mode" && d.text === "swarm"));
     return { log, active, tools, swarm };
   }
-  return { messages, parseTool, derive, clock, json, STATE_LABEL, KIND_LABEL, roles, kinds, feedback, team };
+  return {
+    segments,
+    messages,
+    parseTool,
+    derive,
+    clock,
+    json,
+    STATE_LABEL,
+    KIND_LABEL,
+    roles,
+    kinds,
+    feedback,
+    team,
+  };
 })();
 
 function start() {
@@ -351,6 +390,100 @@ function start() {
     node.setAttribute("aria-label", G.STATE_LABEL[state] || "Recorded");
     return node;
   }
+  function prose(parent, text) {
+    for (const [index, part] of String(text).split("```").entries()) {
+      if (!part.trim()) continue;
+      if (index % 2) parent.append(el("pre", "snippet", part.replace(/^[a-z0-9_-]*\n/i, "")));
+      else parent.append(el("p", "body", part.trim()));
+    }
+  }
+  function readable(title, text) {
+    const wrap = box("transcript", el("h4", "", title));
+    const captions = {
+      points: "Findings",
+      paths: "Files cited",
+      status: "Decision",
+      root: "Thread",
+      outdated: "Outdated location",
+      line: "Line",
+      kind: "Comment type",
+      handoffs: "Earlier decisions",
+      round: "Attempt",
+      recipient: "Assigned to",
+      sender: "From",
+      base: "Starting commit",
+      messages: "Discussion",
+      requests: "Reviewer requests",
+      author: "Reviewer",
+      body: "Comment",
+      path: "File",
+      requirements: "Acceptance checks",
+      target: "Next specialist",
+      read: "Read access",
+      write: "Write access",
+    };
+    let count = 0;
+    function render(parent, value, key = "", depth = 0) {
+      if (++count > 130 || depth > 7) {
+        if (count === 131) parent.append(note("Preview limited. Open structured data for the remainder."));
+        return;
+      }
+      if (key)
+        parent.append(
+          el("strong", "field", Object.hasOwn(captions, key) ? captions[key] : key.replaceAll(/[-_]/g, " ")),
+        );
+      if (Array.isArray(value)) {
+        if (!value.length) parent.append(note("None"));
+        else if (key === "paths" || key === "read" || key === "write")
+          for (const p of value.slice(0, 16)) parent.append(el("code", "chip", p));
+        else
+          for (const child of value.slice(0, 24)) {
+            const unit = box("entry");
+            render(unit, child, "", depth + 1);
+            parent.append(unit);
+          }
+      } else if (value && typeof value === "object") {
+        for (const [name, child] of Object.entries(value).slice(0, 32)) {
+          if (name === "key" || name === "last_pending") continue;
+          const group = box("record");
+          render(group, child, name, depth + 1);
+          parent.append(group);
+        }
+      } else
+        prose(parent, value === null ? "Unavailable" : value === true ? "Yes" : value === false ? "No" : value);
+    }
+    const value = G.json(text);
+    if (value && typeof value === "object") {
+      render(wrap, value);
+      const raw = el("details", "raw");
+      raw.append(el("summary", "", "Structured data"), el("pre", "", JSON.stringify(value, null, 2)));
+      wrap.append(raw);
+    } else if (title === "Context paths")
+      for (const path of text.split("\n")) wrap.append(el("code", "chip", path));
+    else if (title === "Repository excerpts" || title === "Agent actions") wrap.append(el("pre", "", text));
+    else {
+      let lines = [];
+      for (const line of G.segments(text)) {
+        if (typeof line === "string") lines.push(line);
+        else {
+          prose(wrap, lines.join("\n"));
+          lines = [];
+          render(wrap, line, "messages");
+        }
+      }
+      prose(wrap, lines.join("\n"));
+    }
+    return wrap;
+  }
+  function patchView(file) {
+    const fold = el("details", "patch");
+    fold.append(el("summary", "", file.path + " · Published diff"));
+    const pre = el("pre");
+    for (const line of (file.patch || "Preview unavailable").split("\n"))
+      pre.append(el("span", line.startsWith("+") ? "plus" : line.startsWith("-") ? "minus" : "", line + "\n"));
+    fold.append(pre);
+    return fold;
+  }
   function activity(events) {
     const feed = box("feed");
     for (const e of [...events].reverse()) {
@@ -368,16 +501,10 @@ function start() {
         ),
         icon(tool ? (tool.bad ? "failed" : "succeeded") : status),
       );
-      item.append(
-        head,
-        el(
-          "pre",
-          "",
-          tool
-            ? tool.result
-            : (e.details || []).map((d) => d.title + "\n" + d.text).join("\n\n") || G.STATE_LABEL[e.status],
-        ),
-      );
+      item.append(head);
+      if (tool) item.append(el("pre", "", tool.result));
+      else if (e.details?.length) for (const d of e.details) item.append(readable(d.title, d.text));
+      else item.append(note(G.STATE_LABEL[e.status]));
       feed.append(item);
     }
     if (!events.length) feed.append(note("Waiting for the first event."));
@@ -516,11 +643,12 @@ function start() {
       for (const [name, text] of Object.entries(failures)) merged.set(`Output of ${name}`, text);
       merged.delete("Redacted failed checks");
     }
+    if (data.change && stage.id === "publish") for (const file of data.change.files) box.append(patchView(file));
     merged.delete("Agent actions");
     if (merged.size) box.append(el("h3", "", "What it was given and returned"));
     for (const [title, text] of merged) {
       const fold = el("details", "raw");
-      fold.append(el("summary", "", title), el("pre", "", text));
+      fold.append(el("summary", "", title), readable(title, text));
       box.append(fold);
     }
   }
@@ -719,15 +847,8 @@ function start() {
       );
       if (data.change && t.decision === "revise") {
         for (const file of data.change.files) {
-          const fold = el("details", "patch");
+          const fold = patchView(file);
           fold.open = file.path === t.path || data.change.files.length === 1;
-          fold.append(el("summary", "", file.path + " · Round diff"));
-          const pre = el("pre");
-          for (const line of (file.patch || "Preview unavailable").split("\n"))
-            pre.append(
-              el("span", line.startsWith("+") ? "plus" : line.startsWith("-") ? "minus" : "", line + "\n"),
-            );
-          fold.append(pre);
           center.append(fold);
         }
       }

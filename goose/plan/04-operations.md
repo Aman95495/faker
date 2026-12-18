@@ -45,3 +45,7 @@ Verification and publication each allow one transient retry. Permanent authentic
 Checkpoints exclude candidate files. Unsafe stops, setup failures and some late publication failures can leave no checkpoint. A resume gets a new run ID and can create a separate draft. Check existing drafts first.
 
 [Guide](README.md) · [Next — File map](05-files.md)
+
+### Reading a run
+
+Open a stage, then expand an activity. Task, instructions, earlier decisions and cited paths appear separately. Review discussions show who wrote each message and preserve fenced code. Expand Structured data for the underlying fields. Tool actions show attempted changes. The publication stage can show a local preview of the published patch (up to six files and 4,000 characters each) after checking the commit. Use the PR for the complete diff. A preview may be absent on older runs. No patch is uploaded in progress events.

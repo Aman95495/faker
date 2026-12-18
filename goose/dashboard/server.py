@@ -231,6 +231,27 @@ class Watcher:
             if draft.get("head", {}).get("ref") == f"goose/run-{self.run}" and draft.get("draft") is True:
                 with self.lock:
                     self.state["draft"] = f"https://github.com/{self.repo}/pull/{int(draft['number'])}"
+                head = draft["head"]
+                sha = head.get("sha", "")
+                if (
+                    self.commit == sha
+                    or not re.fullmatch("[0-9a-f]{40}", sha)
+                    or (head.get("repo") or {}).get("full_name") != self.repo
+                ):
+                    return
+                record = json.loads(gh(f"repos/{self.repo}/commits/{sha}"))
+                if (
+                    record["sha"] != sha
+                    or record["commit"]["message"].strip() != f"Goose maintenance task (run {self.run})"
+                ):
+                    return
+                files = [
+                    dict(path=safe_text(item["filename"], 200), patch=safe_text(item.get("patch", ""), 4000))
+                    for item in record["files"][:6]
+                ]
+                with self.lock:
+                    self.state["change"] = dict(sha=sha, files=files)
+                    self.commit = sha
                 break
 
     def snapshot(self):
