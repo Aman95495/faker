@@ -1,6 +1,6 @@
-# 09 · Proposed follow-up on an existing pull request
+# 09 · Follow-up on an existing pull request
 
-**Implemented locally for both workflows. Hosted verification pending.** The developer supplies the intent, task and constraints. Goose opens a draft with the change, execution summary and test evidence. The developer reviews the diff and submits comments. In each follow-up round, Goose works on the same PR branch and **replies in each relevant GitHub review thread**. The developer can ask for further changes as often as needed.
+**Single-agent updates verified in a private test repository.** The developer supplies the intent, task and constraints. Goose opens a draft with the change, execution summary and test evidence. The developer reviews the diff and submits comments. In each follow-up round, Goose works on the same PR branch and **replies in each relevant GitHub review thread**. The developer can ask for further changes as often as needed.
 
 Goose leaves conversations open. A developer who can reply but cannot resolve threads can still participate in every round. An authorized human decides whether to resolve threads, approve, merge, close or continue the PR.
 
