@@ -29,11 +29,12 @@ Everything Goose needs lives in `goose/`. To move it to another repository:
    | File | Change it for each repo? | What it controls |
    | --- | --- | --- |
    | `project.yml` | **Yes, always** | `context`, `search` and `edit` paths, the Docker `image`, `setup` commands, `focused` and `full` checks, the optional `targeted` test command, and `agent` (harness, provider, model, key variable, pacing) |
+   | `swarm.yml` | When using swarm | Match the project test paths and assign each planning stage to a role |
    | `prompts/*.md` | Optional | Stage guidance. Add repo-specific rules here, or list an `AGENTS.md` in `context` |
    | `flow.yml` | Optional | Which planning stages run, their order, and their roles |
    | `install/goose.yml` | Only to pin a different harness version | The Actions workflow; `setup.sh` copies it to `.github/workflows/` |
 
-3. Run `bash goose/setup.sh`. It validates `project.yml` and `flow.yml`. It installs `install/goose.yml` and `install/goose-tests.yml` into `.github/workflows/`, and `install/vscode-tasks.json` as `.vscode/tasks.json` if that file does not exist yet. It never overwrites a workflow that differs; review the difference and copy it explicitly. Commit `goose/` and the installed files, then merge to the default branch. GitHub registers a manual workflow only from the default branch.
+3. Run `bash goose/setup.sh`. It validates `project.yml`, `flow.yml`, `swarm.yml` and the required prompts. It installs `install/goose.yml` and `install/goose-tests.yml` into `.github/workflows/`, and `install/vscode-tasks.json` as `.vscode/tasks.json` if that file does not exist yet. It never overwrites a workflow that differs; review the difference and copy it explicitly. Commit `goose/` and the installed files, then merge to the default branch. GitHub registers a manual workflow only from the default branch.
 4. For public repositories add the repository Actions secret `GOOSE_MODEL_API_KEY` with the API key of the configured provider. In **Settings → Actions → General**, allow GitHub Actions to create pull requests. Only the publish job gets write access, which it uses to publish the tested files on a run branch and open a draft.
 5. On the machine that dispatches tasks, install Git, Bash, Python 3 and the GitHub CLI (`gh auth login`). VS Code is optional.
 
@@ -91,7 +92,7 @@ Each editing session has a limit of 40 turns or 15 minutes. If the final summary
 
 ## Change the flow
 
-`flow.yml` lists 1 to 12 planning stages in order. Each requires an `id` and a dashboard `label`. Optional `about` text describes the stage in the inspector. The metro map places all planning stages on the Plan line regardless of the optional `group` field. Three settings connect planning to editing.
+`flow.yml` lists 1 to 12 planning stages in order. Each requires an `id` and a dashboard `label`. Optional `about` text describes the stage in the inspector. The stage rail follows the configured order. Keep `swarm.yml` roles in sync with every added or removed stage. Three settings connect planning to editing.
 
 - `files_from`: the stage whose `paths` select the initial evidence for editing. The `edit` patterns in `project.yml` and the runner’s protected paths govern writes.
 - `edit_handoffs`: the stages whose outputs the editor and repair stages see.
@@ -121,7 +122,7 @@ goose/
 │   ├── tools.py     MCP server with the editor tools for implement and repair sessions
 │   ├── publish.py   project.yml validation; revalidates the tested candidate and opens the draft
 │   └── progress.py  flow loading, event schema, redaction, retry budget and task-text rules
-├── dashboard/       local viewer: server.py, index.html, app.js
+├── dashboard/       local viewer, styles, interactions and mascot sheet
 └── tests/           python3 -m unittest discover -s goose/tests -t .   and   node goose/tests/test_dashboard.mjs
 ```
 
@@ -157,11 +158,13 @@ Use only content approved for the configured provider. Check your provider's dat
 
 ## Run dashboard
 
+The URL opens the appropriate view for the command. Select a stage or a mascot to inspect its activity. In a swarm, choose **Run stages** for the chronological view. **PR Reviews** shows the latest eligible comment per thread, replies and the verified round diff when available. Earlier rounds link to GitHub. See [dashboard controls and privacy](plan/04-operations.md#dashboard-controls).
+
 The same task command prints one dashboard URL on `127.0.0.1`. Open it in a browser on the dispatching machine. Share the GitHub run link for remote troubleshooting and keep the local URL on your machine. Its random path grants access to that single run's progress. The local viewer runs independently of the terminal and keeps the same URL until 30 minutes after it observes completion, or up to two hours if it cannot observe completion. Reopen the original URL during that period. GitHub retains the redacted progress artifacts for one day and the run's normal logs remain available separately.
 
 GitHub Actions uploads small, immutable batches of stage events while the job runs. The local viewer reads those batches through the existing authenticated GitHub CLI. Its progress is typically a few seconds behind the runner. A missing batch or a run that stops before the first stage is shown explicitly. The terminal prints stage updates and the outcome. If the viewer is unavailable, the launcher falls back to GitHub Actions and extracts a summary from the logs.
 
-Progress artifacts contain bounded task text, public excerpts, validated observations, tool activity and redacted check results. A separate candidate artifact contains the proposed files for publication. The dashboard never needs the API key, GitHub token, raw rejected responses or candidate source patches. Keep credentials out of tasks. The publisher independently verifies the tested candidate and any existing run branch and draft before treating a retried publication as successful.
+Progress artifacts contain bounded task text, approved repository excerpts, accepted review previews, validated observations, tool activity and redacted check results. A separate candidate artifact contains the proposed files for publication. The dashboard never needs the API key, GitHub token, raw rejected responses or candidate source patches. Keep credentials out of tasks. The publisher independently verifies the tested candidate and any existing run branch and draft before treating a retried publication as successful.
 
 ## Retries and repairs
 

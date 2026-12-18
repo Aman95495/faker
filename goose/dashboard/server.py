@@ -71,6 +71,9 @@ class Watcher:
         self.root = f"repos/{repo}/actions/runs/{run}"
         pr = os.environ.get("GOOSE_PR", "")
         self.state = {
+            "mode": "swarm" if os.environ.get("GOOSE_MODE") == "swarm" else "single",
+            "repo": repo,
+            "run": run,
             "review": int(pr) if pr.isdecimal() else None,
             "status": "queued",
             "conclusion": "",
@@ -80,6 +83,8 @@ class Watcher:
             "notice": "Waiting for the first cloud progress batch.",
             "started": "",
         }
+        self.commit = None
+        self.history_loaded = False
         self.fetched = set()
         self.seen = set()
         self.attempt = 0
@@ -96,9 +101,13 @@ class Watcher:
                 self.attempt = attempt
                 self.state["events"] = []
                 self.state["draft"] = None
+                self.state.pop("change", None)
+                self.commit = None
                 self.fetched.clear()
                 self.seen.clear()
-            self.state["status"] = run["status"]
+            # Keep the terminal watcher alive until all available progress batches have drained.
+            if run["status"] != "completed":
+                self.state["status"] = run["status"]
             self.state["started"] = run.get("run_started_at") or run.get("created_at") or ""
             self.state["conclusion"] = run.get("conclusion") or ""
             self.state["jobs"] = [
@@ -141,21 +150,78 @@ class Watcher:
                 self.state["events"].sort(key=lambda entry: entry["time"])
                 self.state["events"] = self.state["events"][-400:]
                 self.fetched.add(identifier)
+        if self.state["review"]:
+            self.review_change()
+            if not self.history_loaded:
+                self.previous_rounds()
         with self.lock:
-            self.state["notice"] = ""
+            if len(batches) <= 20:
+                self.state["status"] = run["status"]
+            self.state["notice"] = "Loading remaining progress batches." if len(batches) > 20 else ""
             if not self.state["events"]:
                 self.state["notice"] = (
                     "The run finished before any stage progress was published. See the GitHub job for details."
                     if run["status"] == "completed"
                     else "Redacted progress has not reached the dashboard yet."
                 )
-        if run["status"] == "completed":
+        if run["status"] == "completed" and len(batches) <= 20:
             if self.finished is None:
                 self.finished = time.monotonic()
             if not self.state["review"]:
                 self.final_draft()
         else:
             self.finished = None
+
+    def previous_rounds(self):
+        """Discover recent review runs from GitHub Actions bot receipts on this PR only."""
+        number = self.state["review"]
+        runs = set()
+        pattern = re.compile(re.escape(f"https://github.com/{self.repo}/actions/runs/") + r"([1-9][0-9]{0,19})\)")
+        try:
+            for channel in ("issues", "pulls"):
+                path = f"repos/{self.repo}/{channel}/{number}/comments?per_page=100&sort=created&direction=desc"
+                for comment in json.loads(gh(path)):
+                    user = comment.get("user") or {}
+                    if user.get("login") != "github-actions[bot]" or user.get("type") != "Bot":
+                        continue
+                    body = comment.get("body") or ""
+                    if not re.search(r"<!-- goose-review:[0-9a-f]{64} -->$", body):
+                        continue
+                    matches = pattern.findall(body)
+                    if matches and int(matches[-1]) < int(self.run):
+                        runs.add(int(matches[-1]))
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError, AttributeError):
+            return
+        with self.lock:
+            self.state["previous"] = [str(run) for run in sorted(runs, reverse=True)[:10]]
+            self.history_loaded = True
+
+    def review_change(self):
+        """Fetch only the published review commit locally. Never upload patches as progress."""
+        for event in reversed(self.state["events"]):
+            if event["stage"] != "publish":
+                continue
+            for field in event["details"]:
+                sha = field["text"]
+                if field["title"] != "Verified commit" or not re.fullmatch("[a-f0-9]{40}", sha):
+                    continue
+                if self.commit == sha:
+                    return
+                try:
+                    record = json.loads(gh(f"repos/{self.repo}/commits/{sha}"))
+                    message = f"Address review on PR #{self.state['review']} (Goose run {self.run})"
+                    if record["sha"] != sha or record["commit"]["message"].strip() != message:
+                        return
+                    files = [
+                        dict(path=safe_text(item["filename"], 200), patch=safe_text(item.get("patch", ""), 4000))
+                        for item in record["files"][:6]
+                    ]
+                except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError):
+                    return
+                with self.lock:
+                    self.state["change"] = dict(sha=sha, files=files)
+                    self.commit = sha
+                return
 
     def final_draft(self):
         current = json.loads(
@@ -241,7 +307,8 @@ def manifest():
 
 
 def page():
-    data = json.dumps({"stages": manifest(), "plan": [stage["id"] for stage in FLOW["plan"]]})
+    roles = json.loads((HERE.parent / "swarm.yml").read_text())["roles"]
+    data = json.dumps({"stages": manifest(), "plan": [stage["id"] for stage in FLOW["plan"]], "roles": roles})
     # A JSON data block is never executed, so the strict script-src policy holds. Escaping < keeps text inside it.
     safe = data.replace("<", "\\u003c")
     block = f'<script type="application/json" id="manifest">{safe}</script>'
@@ -254,6 +321,8 @@ def serve(repo, run, task, handshake):
     prefix = f"/{token}/"
     resources = {
         prefix: ("text/html; charset=utf-8", page()),
+        prefix + "agents.png": ("image/png", (HERE / "agents.png").read_bytes()),
+        prefix + "style.css": ("text/css; charset=utf-8", (HERE / "style.css").read_bytes()),
         prefix + "app.js": ("text/javascript; charset=utf-8", (HERE / "app.js").read_bytes()),
     }
 
@@ -280,7 +349,7 @@ def serve(repo, run, task, handshake):
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header(
                 "Content-Security-Policy",
-                "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; "
+                "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; "
                 "frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
             )
             self.end_headers()
@@ -351,6 +420,8 @@ def follow(url):
             if done is None:
                 done = time.monotonic()
             if data.get("review") or data["draft"] or time.monotonic() > done + 15:
+                if data.get("review"):
+                    print(f"Goose PR: https://github.com/{data['repo']}/pull/{data['review']}", flush=True)
                 if data["draft"]:
                     print(f"Goose draft: {data['draft']}", flush=True)
                 print(f"Goose outcome: {data['conclusion']}", flush=True)

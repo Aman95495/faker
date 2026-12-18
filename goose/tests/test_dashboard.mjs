@@ -17,7 +17,9 @@ const manifest = {
     stage("edit", "build", "agent"),
     stage("change-review", "prove", "model"),
     stage("verification", "prove", "runner"),
-    ...["repair-1", "change-review-2", "verification-2", "repair-2", "change-review-3", "verification-3"].map((id) => stage(id, "repair", id.startsWith("repair") ? "agent" : "model")),
+    ...["repair-1", "change-review-2", "verification-2", "repair-2", "change-review-3", "verification-3"].map(
+      (id) => stage(id, "repair", id.startsWith("repair") ? "agent" : "model"),
+    ),
     stage("publish", "ship", "runner"),
   ],
 };
@@ -58,37 +60,72 @@ assert.equal(model.byId.get("change-review-2").short, "Review");
 model = G.derive(manifest, { ...live, status: "completed", conclusion: "failure" });
 assert.equal(model.byId.get("edit").state, "stopped");
 assert.equal(model.byId.get("publish").state, "skipped");
-model = G.derive(manifest, { status: "completed", conclusion: "success", events: [event("context", "succeeded", "ok", 1), event("brainstorm", "clarification", "needs clarification: Which locale?", 2)] });
+model = G.derive(manifest, {
+  status: "completed",
+  conclusion: "success",
+  events: [
+    event("context", "succeeded", "ok", 1),
+    event("brainstorm", "clarification", "needs clarification: Which locale?", 2),
+  ],
+});
 assert.equal(model.question.id, "brainstorm");
 model = G.derive(manifest, { status: "completed", conclusion: "failure", events: [] });
 assert.equal(model.byId.get("context").state, "failed");
 
-// The map: wide screens get two horizontal lanes inside the width; phones get a vertical line.
-const wide = G.layout(manifest, 1200);
-assert.equal(wide.vertical, false);
-for (const point of wide.points.values()) assert.ok(point.x >= 60 && point.x <= 1140, `x ${point.x}`);
-assert.ok(wide.points.get("repair-1").y > wide.points.get("edit").y);
-assert.ok(wide.points.get("publish").x > wide.points.get("verification-3").x);
-assert.equal(wide.points.get("context").side, "up");
-assert.equal(wide.points.get("brainstorm").side, "down");
-assert.deepEqual([...wide.captions.map((caption) => caption.zone)], ["plan", "build", "prove", "repair"]);
-const [planCaption, buildCaption] = wide.captions;
-assert.ok(planCaption.x + planCaption.width <= buildCaption.x, "zone captions must not overlap");
-assert.equal(wide.segments.filter((segment) => segment.zone === "repair").length, 7);
-const narrow = G.layout(manifest, 390);
-assert.equal(narrow.vertical, true);
-for (const point of narrow.points.values()) assert.ok(point.x < 390 && point.y < narrow.size.h);
-const ys = manifest.stages.map((item) => narrow.points.get(item.id).y);
-assert.ok(ys.every((y, index) => index === 0 || y > ys[index - 1] || manifest.stages[index].id === "publish"));
-
 assert.equal(G.clock(65_000), "1:05");
 assert.equal(G.clock(3_725_000), "1:02:05");
-console.log("Dashboard tool parsing, station states, run figures and metro layout passed.");
+console.log("Dashboard tool parsing, station states, run figures and swarm and review state passed.");
 
-const record = {sender: "tester", recipient: "implementer", points: ["<input>"], paths: ["test.py"]};
-const activity = G.messages([{time: 4, stage: "edit", details: [
-  {title: "Team message", text: JSON.stringify(record)}, {title: "Team message", text: "incomplete"}
-]}]);
+const record = { sender: "tester", recipient: "implementer", points: ["<input>"], paths: ["test.py"] };
+const activity = G.messages([
+  {
+    time: 4,
+    stage: "edit",
+    details: [
+      { title: "Team message", text: JSON.stringify(record) },
+      { title: "Team message", text: "incomplete" },
+    ],
+  },
+]);
 assert.equal(activity.length, 1);
 assert.equal(activity[0].points[0], "<input>");
 assert.equal(activity[0].stage, "edit");
+
+const detail = (title, content) => ({ title, text: JSON.stringify(content) });
+const item = { root: 42, kind: "discussion_r", author: "alex", body: "<b>unchanged</b>" };
+const threads = G.feedback([
+  { details: [detail("Feedback", item), detail("Triage", { kind: item.kind, root: 42, decision: "revise" })] },
+  {
+    message: "Replied to https://github.com/sam/repo/pull/1#discussion_r42",
+    details: [{ title: "Reply", text: "Done." }],
+  },
+  {
+    message: "Replied to https://github.com/sam/repo/pull/1#issuecomment-15",
+    details: [{ title: "Reply", text: "Hi" }],
+  },
+  { details: [detail("Feedback", { kind: "constructor", root: 5 }), { title: "Triage", text: "broken" }] },
+]);
+assert.equal(threads.length, 2);
+assert.equal(threads[0].body, item.body);
+assert.equal(threads[0].decision, "revise");
+assert.equal(threads[0].reply, "Done.");
+assert.equal(threads[1].id, "issuecomment-15");
+const run = {
+  ...live,
+  events: [
+    ...live.events.slice(0, 3),
+    {
+      stage: "edit",
+      status: "active",
+      details: [detail("Team message", { ...record, sender: "orchestrator", recipient: "tester" })],
+    },
+    ...live.events.slice(3),
+  ],
+};
+const team = G.team(manifest, run, G.derive(manifest, run));
+assert.equal(team.active, "tester");
+assert.equal(team.swarm, true);
+assert.equal(team.tools[0].role, "tester");
+assert.equal(G.team(manifest, live, G.derive(manifest, live)).swarm, false);
+run.status = "completed";
+assert.equal(G.team(manifest, run, G.derive(manifest, run)).active, null);

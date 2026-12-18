@@ -54,8 +54,10 @@ Paths below are relative to [goose/](../). The numbered documents and illustrati
 | --- | --- |
 | [__init__.py](../dashboard/__init__.py) | Viewer package marker. |
 | [server.py](../dashboard/server.py) | Poll Actions, read event batches, serve one run on loopback and print terminal updates. |
-| [index.html](../dashboard/index.html) | Provide page structure, styles, legend and accessible controls. |
-| [app.js](../dashboard/app.js) | Derive station states, draw the metro map, parse tool events and refresh the inspector. |
+| [index.html](../dashboard/index.html) | Provide the dashboard shell and accessible controls. |
+| [app.js](../dashboard/app.js) | Render run stages, specialist handoffs, animated reactions and review conversations. |
+| [style.css](../dashboard/style.css) | Responsive layout, focus, state indicators and reduced-motion rules. |
+| [agents.png](../dashboard/agents.png) | Nine mascot poses in a three-by-three local sprite sheet. |
 
 ## install/ · Templates and their installed copies
 
@@ -79,7 +81,8 @@ Keep both workflow copies identical to their templates. Existing VS Code tasks c
 | [test_progress.py](../tests/test_progress.py) | Backoff, live batches, early job failure and publication retry. |
 | [test_resume.py](../tests/test_resume.py) | Restored handoffs, clarifications, checkpoint validation and prompt limits. |
 | [test_tools.py](../tests/test_tools.py) | Workspace access, test budgets, MCP and editing session outcomes. |
-| [test_dashboard.mjs](../tests/test_dashboard.mjs) | Tool event parsing, station states, counts and map layout. |
+| [test_dashboard.mjs](../tests/test_dashboard.mjs) | Tool events, stage states, counts, ownership and feedback receipts. |
+| [test_viewer.py](../tests/test_viewer.py) | Batch draining, redaction, bot history and verified diff selection. |
 
 Run these checks from the repository root. They use local fixtures and do not publish a PR.
 
@@ -93,7 +96,7 @@ cmp goose/install/goose.yml .github/workflows/goose.yml
 cmp goose/install/goose-tests.yml .github/workflows/goose-tests.yml
 ```
 
-[Guide](README.md) · [Next — Swarm proposal](06-swarm.md)
+[Guide](README.md) · [Next — Coordinated swarm](06-swarm.md)
 
 ### Swarm phase 1 · File ownership
 

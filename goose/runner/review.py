@@ -41,6 +41,18 @@ def review_round(tree, settings, info, guidance, ask, checks):
         decision = model_stage(PLAN_STAGES[0], "review/triage", packet, ask, lambda r: handoff(r, evidence))
         if decision["status"] == "unsafe":
             raise Refusal("Unsafe review request.")
+        latest = item["messages"][-1]
+        display = dict(
+            kind=item.get("kind"),
+            root=item.get("root"),
+            path=item.get("path"),
+            line=item.get("line"),
+            author=latest.get("author"),
+            body=safe_text(latest["body"], 600),
+        )
+        emit(PLAN_STAGES[0], "active", "Reviewed feedback", [("Feedback", json.dumps(display, ensure_ascii=False))])
+        classification = dict(kind=item.get("kind"), root=item.get("root"), decision=decision["status"])
+        emit(PLAN_STAGES[0], "active", "Feedback assessed", [("Triage", json.dumps(classification))])
         if decision["status"] == "revise":
             changes.append(item)
         else:

@@ -692,6 +692,23 @@ def save_checkpoint(path, task, clarifications, state, outcome):
 def main():
     settings = config()
     if sys.argv[1:] == ["config"]:
+        from goose.runner.swarm import configuration
+
+        configuration()
+        for stage in (
+            *PLAN_STAGES,
+            "edit",
+            "repair",
+            "change-review",
+            "review/triage",
+            "review/answer",
+            "swarm/coordinate",
+            "swarm/tester",
+            "swarm/implementer",
+        ):
+            prompt = GOOSE / "prompts" / f"{stage}.md"
+            if not prompt.is_file() or not 0 < len(prompt.read_text(encoding="utf-8").strip()) <= 6000:
+                raise Refusal(f"Missing, empty or oversized prompt for {stage}.")
         print("Goose project configuration is valid.")
         return
     if sys.argv[1:] == ["harness"]:
@@ -718,6 +735,7 @@ def main():
     mode = saved.get("mode", "single") if resume else os.environ.get("GOOSE_MODE") or "single"
     if mode not in ("single", "swarm"):
         raise Refusal("Unknown workflow mode.")
+    emit(PLAN_STAGES[0], "active", "Preparing workflow", [("Execution mode", mode)])
     state, result, outcome = {"mode": mode}, None, "stopped by an error"
     try:
         with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"], prefix="goose-") as directory:

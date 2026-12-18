@@ -82,6 +82,7 @@ def publish_review(tree, payload):
             )
             head = result["createCommitOnBranch"]["commit"]["oid"]
         verify_commit(repo, tree, head, candidate["files"], message)
+        emit("publish", "active", "Verified review commit", [("Verified commit", head)])
 
     for key, answer in answers.items():
         live = refresh(head)

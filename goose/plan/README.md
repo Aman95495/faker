@@ -16,6 +16,6 @@ Goose takes a maintenance request, works on a temporary copy of the project in G
 | [08 · Change history](08-history.md) | What changed, evidence and the update template |
 | [09 · Follow up on a PR](09-pr-feedback.md) | Repeated review rounds, same-branch updates and automatic thread replies in either mode |
 
-**Reading locally** — Open this file in Markdown Preview in VS Code. The three diagrams are ordinary SVG files and open independently. [Current execution](03-execution.svg) · [Proposed coordination](06-coordination.svg)
+**Reading locally** — Open this file in Markdown Preview in VS Code. The three diagrams are ordinary SVG files and open independently. [Current execution](03-execution.svg) · [Swarm coordination](06-coordination.svg)
 
 **Maintaining the guide** — Treat this folder as the project record. For every change, update the affected chapter and diagram, then add an entry to [the history](08-history.md) in the same change. Keep proposals labeled until the corresponding behavior is available. Use [the runner README](../README.md) for the quick reference.

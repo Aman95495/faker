@@ -59,6 +59,6 @@ The coordinator selects a target of `tester`, `implementer` or `both`. Each work
 
 ## Scheduling and display
 
-One hosted runner runs specialist sessions sequentially. The dashboard shows handoffs inside the shared stages. Inspect the implementation stage to see team messages, workspace tools and the integrated change. Independent parallel lanes and per-role model usage counters are future work.
+One hosted runner runs specialist sessions sequentially. The Swarm view shows a connected role map. Select each mascot to inspect handoffs, tools and files. Use Run stages for the integrated change. Independent parallel sessions and per-role usage counters remain future work.
 
 [Guide](README.md) · [Next — Rollout and evaluation](07-evaluation.md)

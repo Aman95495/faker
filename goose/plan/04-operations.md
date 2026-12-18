@@ -1,8 +1,15 @@
 # 04 · Operate and debug a run
 
-## Reading the metro map
+## Dashboard controls
 
-Follow the Plan line through evidence and review. Build is the editing session. Prove shows change review and verification. The Repair loop records later attempts. Select a station with events to inspect available instructions, excerpts, responses, tool activity and retry details. A pending station has no results yet. Check the run-level status and GitHub job link when a job fails before a station starts.
+One local URL follows one run. Views without corresponding data stay unavailable.
+
+- **Single Agent** opens a stage rail, mascot and activity feed. Select a reached stage to pin its details. Select the central character to expand the stage history. Repairs appear when reached. Use Follow latest or Escape to follow live work again.
+- **Swarm** shows the six roles. The highlighted role and moving connector indicate a current assignment. A tick means the role sent a handoff, not that every downstream check passed. Select a specialist to inspect handoffs, tools or referenced files. Roles work sequentially. Run stages shows the full timeline.
+- **PR Reviews** opens automatically on a review dispatch. Choose a conversation for the accepted feedback preview, its reply and any verified round diff. The diff covers the combined commit. The viewer reads up to six files with 4,000 characters per patch from GitHub locally after matching the commit SHA and run message. Older runs can lack these events. Previous rounds links up to ten earlier runs found in recent GitHub Actions bot receipts on this PR. These links are best effort.
+- **Motion** responds to hover, keyboard focus and activation. Pause motion or enable the system reduced-motion setting. Use Tab and Enter to inspect details. Activity text is rendered as plain text.
+
+Treat the viewer and repository artifacts as sensitive. Review previews include up to 600 characters of accepted feedback with author and file location. Pattern redaction cannot guarantee removal of every secret. Do not enter credentials. The viewer does not run patches or render comment HTML. A missing preview is not proof of a missing commit. Check the PR and run links.
 
 The Python runner writes redacted events as newline-delimited JSON. The Node relay attempts to upload new batches roughly every 12 seconds and on exit, with a ceiling of 180 batches per phase. The loopback viewer polls GitHub through your authenticated CLI. Delays, missed uploads or the batch limit can leave gaps. Check Actions for the authoritative job conclusion.
 

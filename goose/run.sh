@@ -98,7 +98,7 @@ finish() {
   exit "$1"
 }
 
-if dashboard=$(python3 -B -m goose.dashboard.server start "$repo" "$run" "$display"); then
+if dashboard=$(GOOSE_MODE="${mode:-single}" GOOSE_PR="$pr" python3 -B -m goose.dashboard.server start "$repo" "$run" "$display"); then
   echo "Dashboard: $dashboard"
   follow_status=0
   python3 -B -m goose.dashboard.server follow "$dashboard" || follow_status=$?
