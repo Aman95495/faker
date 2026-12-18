@@ -9,6 +9,12 @@ Use this record when the workflow, prompts, configuration, tests or dashboard ch
 - **Guide added** — Numbered chapters, standalone diagrams and a file map document the current design. The earlier locale draft predates the current editor. A fresh hosted trial is needed to assess the reorganized version.
 - **Proposed** — [Coordinated swarm](06-swarm.md) and [comparison trials](07-evaluation.md). No swarm result has been measured.
 
+- **Proposed** — [Review follow-up](09-pr-feedback.md) would update the same PR branch and automatically reply in each relevant review thread. Review rounds repeat at the developer’s direction. Humans retain control of resolution, approval and merge.
+
+## Review phase 1 · Feedback collection
+
+Read all three sources, skip answered versions and detect new human replies. Local fixtures cover pagination, filtering, edited feedback and receipts.
+
 ## Updating the guide
 
 1. Update the chapter describing the behavior. Keep runnable examples in [usage](02-usage.md) and unimplemented commands in the proposal.

@@ -33,6 +33,7 @@ Paths below are relative to [goose/](../). The numbered documents and illustrati
 | File | Responsibility |
 | --- | --- |
 | [__init__.py](../runner/__init__.py) | Runner package marker. |
+| [feedback.py](../runner/feedback.py) | Read review threads, summaries and PR conversation with versioned reply receipts. |
 | [pipeline.py](../runner/pipeline.py) | Evidence selection, handoff validation, Docker checks, workspace lifecycle, attempts, checkpoints and candidate output. Start at `main()` then `pipeline()`. |
 | [agents.py](../runner/agents.py) | Build requests, invoke Goose or Claude Code, attach editor tools, pace calls and classify responses. |
 | [tools.py](../runner/tools.py) | Serve constrained editor and test operations over MCP standard input/output. |
@@ -67,6 +68,7 @@ Keep both workflow copies identical to their templates. Existing VS Code tasks c
 | File | Coverage |
 | --- | --- |
 | [__init__.py](../tests/__init__.py) | Test package discovery. |
+| [test_feedback.py](../tests/test_feedback.py) | Pagination, reviewer filtering, edited feedback and duplicate prevention. |
 | [test_handoffs.py](../tests/test_handoffs.py) | Invalid responses, format correction and immediate safety stops. |
 | [test_harness.py](../tests/test_harness.py) | CLI adapters, prompt escaping, error handling and custom flows. |
 | [test_progress.py](../tests/test_progress.py) | Backoff, live batches, early job failure and publication retry. |

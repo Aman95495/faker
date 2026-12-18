@@ -14,6 +14,7 @@ Goose takes a public maintenance request, works on a temporary copy of the proje
 | [06 · Swarm proposal](06-swarm.md) | Roles, messages, isolation, scheduling and a worked example |
 | [07 · Rollout and evaluation](07-evaluation.md) | Implementation order and how to compare workflows and models |
 | [08 · Change history](08-history.md) | What changed, evidence and the update template |
+| [09 · Follow up on a PR](09-pr-feedback.md) | Repeated review rounds, same-branch updates and automatic thread replies in either mode |
 
 **Reading locally** — Open this file in Markdown Preview in VS Code. The three diagrams are ordinary SVG files and open independently. [Current execution](03-execution.svg) · [Proposed coordination](06-coordination.svg)
 
