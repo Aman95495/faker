@@ -50,10 +50,45 @@ CHECKPOINT_VERSION = 2
 
 
 def context(tree, task, settings):
-    terms = sorted(set(re.findall(r"[a-zA-Z][a-zA-Z_0-9]{3,}", task.lower())), key=lambda t: ("_" not in t, -len(t), t))
-    terms = [word for word in terms if word not in {"should", "using", "example", "change", "without", "existing"}][:7]
+    # Rank explicit API names, quoted symbols, acronyms and dotted identifiers above generic prose.
+    tokens = re.findall(r"[A-Za-z][A-Za-z_0-9]{2,}", task)
+    named = {token.lower() for token in tokens if "_" in token or any(c.isupper() for c in token[1:])}
+    named.update(re.findall(r"[a-z][a-z_0-9]{2,}(?=[(=]|\.[a-z])", task.lower()))
+    words = list(
+        dict.fromkeys(
+            t.lower()
+            for t in tokens
+            if t.lower()
+            not in {
+                "should",
+                "using",
+                "example",
+                "change",
+                "without",
+                "existing",
+                "the",
+                "and",
+                "with",
+                "for",
+                "fix",
+                "from",
+                "both",
+                "new",
+                "that",
+                "this",
+                "are",
+                "add",
+                "like",
+                "have",
+                "test",
+                "tests",
+            }
+        )
+    )
+    terms = sorted(words, key=lambda word: word not in named)[:20]
     scores = {}
     for term in terms:
+        hits = set()
         for pattern in settings["search"]:
             result = subprocess.run(
                 ["git", "-C", str(tree.repo), "grep", "-zilF", "-e", term, tree.sha, "--", f":(glob){pattern}"],
@@ -64,8 +99,23 @@ def context(tree, task, settings):
                 raise Refusal("Git could not search project context.")
             for match in result.stdout.split(b"\0")[:-1]:
                 path = match.decode().split(":", 1)[1]
-                scores[path] = scores.get(path, 0) + (8 if "_" in term else 1) + int(term in path.lower())
-    paths = list(dict.fromkeys(settings["context"] + sorted(scores, key=lambda path: (-scores[path], path))[:9]))
+                hits.add(path)
+        for path in hits:
+            weight = (3 if term in named else 1) / len(hits) ** 0.5
+            scores[path] = (
+                scores.get(path, 0) + weight + (4 if len(term) >= 4 and term in Path(path).stem.lower() else 0)
+            )
+    from goose.runner.publish import matches
+
+    focused = [
+        arg
+        for cmd in settings.get("focused", [])
+        for arg in cmd
+        if arg in tree.entries and matches(arg, settings["search"])
+    ]
+    paths = list(
+        dict.fromkeys(settings["context"] + focused[:3] + sorted(scores, key=lambda path: (-scores[path], path))[:13])
+    )
     evidence = {}
     for path in paths[:16]:
         try:
@@ -76,7 +126,12 @@ def context(tree, task, settings):
             continue
         lines = text.splitlines()
         indexes = [i for i, line in enumerate(lines) if any(term in line.lower() for term in terms)]
-        indexes.sort(key=lambda i: not any("_" in term and term in lines[i].lower() for term in terms))
+        indexes.sort(
+            key=lambda i: (
+                -sum(term in lines[i].lower() for term in named.intersection(terms)),
+                -sum(term in lines[i].lower() for term in terms),
+            )
+        )
         selected = set(range(min(10, len(lines))))
         for match in indexes[:5]:
             selected.update(range(max(0, match - 3), min(len(lines), match + 10)))
@@ -277,7 +332,7 @@ class AgentWorkspace:
         settings = {"root": str(self.root), "state": str(self.state), "stage": stage, "image": self.image}
         settings["events"] = os.environ.get("GOOSE_EVENTS", "")
         if hasattr(self, "owner"):
-            settings["owner"] = self.owner
+            settings.update(owner=self.owner, read=self.read, write=self.write)
         return [sys.executable, "-B", str(GOOSE / "runner" / "tools.py"), json.dumps(settings)]
 
     def summary(self):
@@ -384,7 +439,7 @@ class Checks:
 
 
 def model_stage(display, stage, packet, ask, validate, workspace=None):
-    instructions = (contracts.prompt(stage)).read_text(encoding="utf-8")
+    instructions = contracts.prompt(stage).read_text(encoding="utf-8")
     contract = SESSION_CONTRACT if workspace else HANDOFF_CONTRACT
     request = packet["task"] + "".join(f"\n\nClarification: {text}" for text in packet.get("clarifications", []))
     details = [("Task and stage instructions", request + "\n\n" + instructions + "\n\n" + contract)]
@@ -407,7 +462,9 @@ def model_stage(display, stage, packet, ask, validate, workspace=None):
     emit(display, "active", "Starting the agent session" if workspace else "Preparing the model request", details)
 
     def invoke(correction):
-        request = dict(packet, schema_repair=correction) if correction else packet
+        request = dict(packet, citation_paths=list(packet["evidence"]))
+        if correction:
+            request["schema_repair"] = correction
         if workspace:
             # A retried or repair session starts fresh: tell it what earlier sessions left in the files.
             request = dict(request, workspace_state=workspace.summary())
@@ -513,6 +570,14 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
     }
     if saved.get("clarifications"):
         packet["clarifications"] = saved["clarifications"]
+    if team:
+        handoffs.clear()
+        decision = team.plan(packet, ask)
+        finish_handoff(PLAN_STAGES[0], decision)
+        if decision["status"] != "ok":
+            state["unsafe"] = decision["status"] == "unsafe"
+            return None, "manager " + decision["status"]
+        return implement(tree, settings, packet, ask, checks, state, team)
     for stage in PLAN_STAGES:
         if stage in handoffs:
             emit(
@@ -524,8 +589,6 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
             log("stage", f"{stage} restored")
             continue
         request = dict(packet, handoffs=handoffs.copy(), requirements=contracts.criteria(handoffs))
-        if team:
-            request = dict(packet, role=team.config["roles"][stage], messages=team.messages[-8:])
         result = model_stage(
             stage,
             stage,
@@ -533,8 +596,6 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
             ask,
             lambda reply: contracts.validate(stage, handoff(reply, evidence), handoffs, evidence, settings["edit"]),
         )
-        if team and result["status"] == "ok":
-            team.send(stage, request["role"], "team", result["points"], result["paths"], 0)
         finish_handoff(stage, result)
         log("stage", f"{stage} {result['status']}")
         if result["status"] != "ok":
@@ -631,8 +692,8 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
         diff = candidate_diff(tree, files)
         review = model_stage(
             review_step,
-            prefix + "change-review",
-            dict(packet, diff=diff),
+            "swarm/reviewer" if team else prefix + "change-review",
+            dict(packet, diff=diff, handoffs={} if team else handoffs),
             ask,
             lambda reply: contracts.validate(
                 "change-review", handoff(reply, {*evidence, *files}), handoffs, evidence, settings["edit"]
@@ -729,6 +790,12 @@ def main():
             "review/repair",
             "review/change-review",
             "review/verify",
+            "swarm/manager",
+            "swarm/researcher",
+            "swarm/investigate",
+            "swarm/architect",
+            "swarm/gate",
+            "swarm/reviewer",
             "swarm/coordinate",
             "swarm/tester",
             "swarm/implementer",

@@ -29,7 +29,7 @@ Everything Goose needs lives in `goose/`. To move it to another repository:
    | File | Change it for each repo? | What it controls |
    | --- | --- | --- |
    | `project.yml` | **Yes, always** | `context`, `search` and `edit` paths, the Docker `image`, `setup` commands, `focused` and `full` checks, the optional `targeted` test command, and `agent` (harness, provider, model, key variable, pacing) |
-   | `swarm.yml` | When using swarm | Match the project test paths and assign each planning stage to a role |
+   | `swarm.yml` | When using swarm | Set test ownership, available specialists and the manager’s delegation budget |
    | `prompts/*/*.md` | Optional | Stage guidance. Add repo-specific rules here, or list an `AGENTS.md` in `context` |
    | `flow.yml` | Optional | Which planning stages run, their order, and their roles |
    | `install/goose.yml` | Only to pin a different harness version | The Actions workflow; `setup.sh` copies it to `.github/workflows/` |

@@ -62,17 +62,27 @@ class OwnershipTests(unittest.TestCase):
         with self.assertRaisesRegex(Refusal, "six"):
             self.team.integrated()
 
-    def test_peer_files_are_visible_and_removable(self):
-        tester, dev = Mock(), Mock(root=self.root, peer_paths=set())
-        dev.collect.return_value = ({}, [])
-        self.team.workspaces.update(tester=tester, implementer=dev)
-        tester.collect.return_value = ({"tests/check.py": "assert True"}, [])
-        self.team.sync("implementer")
-        path = self.root / "tests/check.py"
-        self.assertEqual(path.read_text(), "assert True")
-        tester.collect.return_value = ({}, [])
-        self.team.sync("implementer")
-        self.assertFalse(path.exists())
+    def test_worker_cannot_discover_or_execute_unassigned_files(self):
+        (self.root / "other.py").write_text("hidden")
+        space = Workspace(
+            dict(
+                root=self.root,
+                state=self.root / "state",
+                owner="tester",
+                stage="edit",
+                image="image",
+                read=["doc"],
+                write=["tests/test_a.py"],
+            )
+        )
+        self.assertEqual(list(space.files()), [])
+        for op, args in (
+            ("run_tests", {}),
+            ("read_file", {"path": "other.py"}),
+            ("create_file", {"path": "tests/test_b.py", "text": "x"}),
+        ):
+            with self.assertRaises(ToolError):
+                space.call(op, args)
 
     def test_two_workers_then_single_owner_repair(self):
         from goose.runner.pipeline import PLAN_STAGES, pipeline
@@ -93,27 +103,33 @@ class OwnershipTests(unittest.TestCase):
 
         def ask(stage, packet, workspace=None):
             calls.append(stage)
-            if stage in PLAN_STAGES or stage == "change-review":
-                from goose.tests.test_contracts import accepted
-
-                return accepted(stage, "faker/code.py")
+            ok = dict(status="ok", points=["Assess behavior"], paths=["faker/code.py"])
+            if stage == "swarm/manager":
+                return dict(ok, target="architect" if not packet["memory"] else "plan")
             if stage == "swarm/coordinate":
-                target = "both" if packet["round"] == 1 else "implementer"
-                return dict(status="ok", target=target, points=["Fix the issue"], paths=[])
-            if stage == "swarm/tester":
-                self.assertIn("Tests only.", packet["task"])
-            if stage == "swarm/implementer":
-                self.assertIn("Leave tests to the tester.", packet["task"])
-                self.assertTrue((spaces["implementer"].root / "tests/check.py").exists())
-                if packet["round"] == 2:
-                    self.assertIn("full 1", packet["failed_checks"])
-                    files["implementer"]["faker/code.py"] = "x = 2"
+                roles = ["tester", "implementer"] if packet["round"] == 1 else ["implementer"]
+                return dict(
+                    ok,
+                    target="both" if len(roles) == 2 else roles[0],
+                    assignments={
+                        r: dict(objective="Fix the issue", read=["faker/code.py"], write=list(files[r])) for r in roles
+                    },
+                )
+            if stage in ("swarm/implementer", "swarm/tester", "swarm/architect"):
+                self.assertEqual(packet["handoffs"], {})
+                for key in ("messages", "memory", "diff", "failed_checks", "review"):
+                    self.assertNotIn(key, packet)
+                if stage == "swarm/implementer":
+                    self.assertFalse((spaces["implementer"].root / "tests/check.py").exists())
+                    if packet["round"] == 2:
+                        files["implementer"]["faker/code.py"] = "x = 2"
             return dict(status="ok", points=["Worked"], paths=[])
 
         with patch("goose.runner.pipeline.context", return_value=({"faker/code.py": "x"}, [])):
             result, outcome = pipeline(self.tree, settings, "Test and fix", ask, self.checks, state={"mode": "swarm"})
         self.assertEqual(outcome, "passed")
-        self.assertEqual(calls[: len(PLAN_STAGES)], list(PLAN_STAGES))
+        self.assertEqual(calls[:4], ["swarm/manager", "swarm/architect", "swarm/manager", "swarm/gate"])
+        self.assertFalse(set(calls).intersection(PLAN_STAGES))
         self.assertEqual(calls.count("swarm/tester"), 1)
         self.assertEqual(calls.count("swarm/implementer"), 2)
         self.assertEqual(result["files"]["faker/code.py"], "x = 2")

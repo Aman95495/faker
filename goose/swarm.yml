@@ -1,12 +1,5 @@
 {
   "test_paths": ["tests/**/*.py"],
-  "roles": {
-    "context": "researcher",
-    "brainstorm": "architect",
-    "think-before-coding": "orchestrator",
-    "simplicity-first": "architect",
-    "surgical-changes": "orchestrator",
-    "goal-driven-execution": "tester",
-    "plan-review": "reviewer"
-  }
+  "specialists": ["researcher", "architect", "tester"],
+  "max_delegations": 3
 }

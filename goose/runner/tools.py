@@ -109,6 +109,8 @@ class Workspace:
         self.image = settings["image"]
         self.project = config()
         self.owner = settings.get("owner")
+        self.readable = set(settings.get("read", []))
+        self.assigned = set(settings.get("write", []))
         if self.owner:
             from goose.runner.swarm import configuration
 
@@ -125,6 +127,8 @@ class Workspace:
         parts = path.split("/")
         if any(part in ("", ".", "..") or part.startswith(".") for part in parts):
             raise ToolError(f"{path} is not available: hidden or relative path parts are not allowed.")
+        if self.owner and path not in self.readable | self.assigned:
+            raise ToolError("Outside the assigned read set.")
         target = (self.root / path).resolve()
         if self.root not in target.parents or target.is_symlink():
             raise ToolError(f"{path} is outside the repository.")
@@ -148,7 +152,8 @@ class Workspace:
         for path in sorted(self.root.rglob("*")):
             relative = path.relative_to(self.root).as_posix()
             if path.is_file() and not any(part.startswith(".") for part in relative.split("/")):
-                yield relative
+                if not self.owner or relative in self.readable | self.assigned:
+                    yield relative
 
     def writable(self, path):
         if not allowed_path(path) or not matches(path, self.project["edit"]):
@@ -156,7 +161,7 @@ class Workspace:
         if self.owner:
             from goose.runner.swarm import owner
 
-            if owner(path, self.test_paths) != self.owner:
+            if path not in self.assigned or owner(path, self.test_paths) != self.owner:
                 raise ToolError(
                     "Another specialist owns this path. Do not retry. Finish only your assignment and return."
                 )
@@ -259,6 +264,8 @@ class Workspace:
         return f"Deleted {path}."
 
     def run_tests(self, paths=None):
+        if self.owner:
+            raise ToolError("Only the runner can execute checks on integrated work.")
         if self.test_runs >= MAX_TEST_RUNS:
             raise ToolError("The test budget for this session is used up. Finish with your summary.")
         commands = self.project["focused"]
@@ -324,7 +331,7 @@ def serve(workspace, stdin, stdout):
                 "serverInfo": {"name": "goose-workspace", "version": "1"},
             }
         elif method == "tools/list":
-            reply["result"] = {"tools": TOOLS}
+            reply["result"] = {"tools": [t for t in TOOLS if not workspace.owner or t["name"] != "run_tests"]}
         elif method == "ping":
             reply["result"] = {}
         elif method == "tools/call":

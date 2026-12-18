@@ -307,7 +307,7 @@ def manifest():
 
 
 def page():
-    roles = json.loads((HERE.parent / "swarm.yml").read_text())["roles"]
+    roles = {}  # Actual assignments arrive in run events.
     data = json.dumps({"stages": manifest(), "plan": [stage["id"] for stage in FLOW["plan"]], "roles": roles})
     # A JSON data block is never executed, so the strict script-src policy holds. Escaping < keeps text inside it.
     safe = data.replace("<", "\\u003c")

@@ -101,7 +101,7 @@ cmp goose/install/goose-tests.yml .github/workflows/goose-tests.yml
 
 ### Swarm phase 1 · File ownership
 
-[swarm.yml](../swarm.yml) maps planning stages to roles and defines test ownership. [swarm.py](../runner/swarm.py) coordinates isolated workspaces. [test_swarm.py](../tests/test_swarm.py) verifies integration and tool boundaries.
+[swarm.yml](../swarm.yml) limits specialist selection and consultation count and defines test ownership. [swarm.py](../runner/swarm.py) coordinates isolated workspaces. [test_swarm.py](../tests/test_swarm.py) verifies integration and tool boundaries.
 
 ### Swarm phase 2 · Coordination
 
@@ -112,3 +112,5 @@ cmp goose/install/goose-tests.yml .github/workflows/goose-tests.yml
 [test_launcher.py](../tests/test_launcher.py) exercises the real launcher using temporary Git and GitHub stand-ins.
 
 Review prompts in `reviewAddressAgent/` include group (reconcile feedback), edit and repair (target the review), change-review (independent diff gate) and verify (answer from actual checks). The shared implementation loop runs only after triage.
+
+The multiAgent manager prompt picks a researcher, architect or test investigator (investigate). The gate prompt checks the proposal. The reviewer prompt checks the integrated diff. [contracts.py](../runner/contracts.py) selects prompt folders and validates the single-agent planning structure.

@@ -22,7 +22,7 @@ HANDOFF_CONTRACT = (
     "Return one JSON object with status (ok, needs_clarification, revise, or unsafe), "
     "points (an array of 1 to 4 nonempty, single-line printable strings, each at most 280 characters), "
     "and paths (up to 6 distinct exact file keys from evidence or the supplied change under review, "
-    "or [] if none apply). Never infer paths from commands or file references in prose."
+    "or [] if none apply). Copy paths exactly from citation_paths or changed diff headers. Never infer paths from prose."
 )
 SESSION_CONTRACT = (
     "Work with the workspace tools until your assigned part is done and the focused checks pass. Then reply with only one "
@@ -115,6 +115,8 @@ class Agent:
             if stage not in SESSIONS:
                 guidance += " Regenerate from the evidence. Keep each point under 200 characters."
         contract = SESSION_CONTRACT if stage in SESSIONS else HANDOFF_CONTRACT
+        if stage in ("swarm/implementer", "swarm/tester"):
+            contract = contract.replace(" and the focused checks pass", "")
         return f"{guidance.strip()} {contract} Output only the JSON object."
 
     def embedded(self, stage, packet, workspace=None):
