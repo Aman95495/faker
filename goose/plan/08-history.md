@@ -111,3 +111,7 @@ When a failed check names an edited file with line and column, include its owner
 ## Check style before the tester hands off
 
 Targeted pytest runs missed whitespace errors. The tester should run the configured focused checks without file arguments after its final edit. The independent verification step still enforces all checks.
+
+## Report failed review checks after replies
+
+A review round that exhausts checks sends its failure replies without updating the branch. It now surfaces the tests_failing job output so the existing final workflow step reports failure even when reply delivery succeeds.

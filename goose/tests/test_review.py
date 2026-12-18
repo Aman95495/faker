@@ -43,6 +43,7 @@ class ReviewRoundTests(unittest.TestCase):
             "passed",
         )
         result = self.run_round()
+        self.assertFalse(result["tests_failing"])
         self.assertEqual(set(result["answers"]), {"one", "two"})
         self.assertIn("+new", self.agent.call_args.args[1]["diff"])
         self.assertEqual(result["candidate"]["files"], {"doc": "new\n"})
@@ -53,6 +54,7 @@ class ReviewRoundTests(unittest.TestCase):
         work.return_value = ({"files": {"doc": "new"}}, "tests_failing")
         result = self.run_round()
         self.assertIsNone(result["candidate"])
+        self.assertTrue(result["tests_failing"])
         self.assertIn("tests_failing", result["answers"]["one"])
 
     def test_unsafe_or_empty_feedback(self):
