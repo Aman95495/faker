@@ -107,3 +107,7 @@ A private swarm draft passed the suite yet tested repeatability instead of indep
 ## Route repairs by changed file ownership
 
 When a failed check names an edited file with line and column, include its owner. A single changed test with a lint error goes directly to the tester even when the coordinator chose implementation. Diagnostics never expand the editable scope.
+
+## Check style before the tester hands off
+
+Targeted pytest runs missed whitespace errors. The tester should run the configured focused checks without file arguments after its final edit. The independent verification step still enforces all checks.

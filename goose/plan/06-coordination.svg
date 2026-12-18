@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1020 640" role="img" aria-labelledby="title desc">
-  <title id="title">Proposed swarm  /  One integrated candidate</title>
+  <title id="title">Coordinated swarm  /  One integrated candidate</title>
   <desc id="desc">Specialists exchange structured findings. The runner controls permissions, integration and publication.</desc>
   <defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8Z" fill="#526680"/></marker></defs>
   <rect width="1020" height="640" rx="22" fill="#f3f6fb"/>
   <g font-family="Arial, sans-serif" fill="#152945">
-    <text x="42" y="53" font-size="28" font-weight="bold">Proposed swarm  /  One integrated candidate</text>
+    <text x="42" y="53" font-size="28" font-weight="bold">Coordinated swarm  /  One integrated candidate</text>
     <text x="42" y="84" font-size="17" fill="#485e7a">Specialists exchange structured findings. The runner controls permissions, integration and publication.</text>
     <path d="M510 205V252" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
     <path d="M395 205V226H180V252" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>

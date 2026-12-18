@@ -1,8 +1,8 @@
 # 06 · Coordinated swarm
 
-**Implemented locally, pending hosted verification.** Specialists use sequential sessions with shared pacing. Concurrent calls and different models per role remain future experiments. The goal is to compare one editing workflow with several cooperating specialists while keeping the same publication controls.
+**Private hosted draft creation verified with two specialists.** Specialists use sequential sessions with shared pacing. Concurrent calls and different models per role remain future experiments. The goal is to compare one editing workflow with several cooperating specialists while keeping the same publication controls.
 
-![Proposed orchestrator, specialist branches, integrated review and repair route](06-coordination.svg)
+![Orchestrator, specialist branches, integrated review and repair route](06-coordination.svg)
 
 ## User experience
 
@@ -22,7 +22,7 @@ Use one optional dispatch input with a single-agent default. Reject contradictor
 | Role | Deliverable | Access |
 | --- | --- | --- |
 | Orchestrator | Break down the task, decide which findings need follow-up, consolidate the plan and assign repairs. | Read findings and propose assignments. Runner validates them. |
-| Researcher | Trace existing behavior, dependencies, conventions and gaps. | Public read-only evidence. |
+| Researcher | Trace existing behavior, dependencies, conventions and gaps. | Approved read-only evidence. |
 | Architect | Compare minimal approaches, compatibility risks and trade-offs. | Evidence and research findings. |
 | Tester | Define acceptance checks, reproduce the issue and write a regression test. | Isolated test workspace and assigned test paths. |
 | Implementer | Fix the agreed behavior and explain the change. | Isolated implementation workspace and assigned paths. |
@@ -34,34 +34,31 @@ These are roles. Start with one provider and model across all roles. A later con
 
 Suppose a user reports that an optional argument breaks an existing input combination. This example illustrates coordination, without asserting a specific Faker bug.
 
-1. The orchestrator extracts the expected behavior. Research and test planning can start together. The researcher identifies the function and callers. The tester describes the failing input and neighboring cases.
+1. The orchestrator extracts the expected behavior. Planning runs in sequence. The researcher identifies the function and callers. The tester describes the failing input and neighboring cases.
 2. The architect compares a local condition with a broader refactor. The orchestrator applies Think Before Coding and Simplicity First, asks the user about unresolved behavior and records the approved approach.
 3. Surgical Changes becomes a file ownership list. Goal-Driven Execution becomes a checklist. The runner checks both against project scope before starting any writer.
 4. The tester demonstrates a failure on the original base. The implementer receives the reproduction. If their work overlaps, each writes only its own copy. The runner gives the implementer a read-only copy of the test or runs it against the combined candidate.
-5. Integration rejects overlapping writes, protected files, stale bases and excess files. The reviewer checks the combined diff while deterministic checks run against the same candidate. A reviewer catching a broken second argument sends that finding back to the implementer.
+5. Integration rejects overlapping writes, protected files, stale bases and excess files. The reviewer checks the combined diff before deterministic checks run against the same candidate. A reviewer catching a broken second argument sends that finding back to the implementer.
 6. The orchestrator routes at most two repair rounds. Every changed candidate goes through review and checks again. The trusted publisher applies the existing draft rules to the final integrated candidate.
 
 ## Communication protocol
 
-Keep a per-run task record and a bounded event log on the temporary runner. The orchestrator routes findings through structured records. A sample message might be
+The coordinator selects a target of `tester`, `implementer` or `both`. Each worker receives the assignment and up to eight recent messages. A check naming a changed file with a line and column includes that file’s owner in repair. Ownership is enforced separately by the workspace and integration checks.
 
 ```json
 {
+  "id": 8,
+  "base": "<commit SHA>",
   "round": 1,
-  "from": "tester",
-  "to": "implementer",
-  "kind": "reproduction",
-  "finding": "The new test fails on the pinned base when the optional argument is omitted.",
-  "evidence": ["tests/test_example.py::test_omitted_argument"]
+  "sender": "tester",
+  "recipient": "implementer",
+  "points": ["Added a regression check for an omitted argument."],
+  "paths": ["tests/test_example.py"]
 }
 ```
 
-The runner assigns message IDs and records the base, candidate version and sender. Validate recipients, referenced paths, size and round before delivery. Treat findings as data. A message cannot grant access or launch a command. If the agents disagree about required behavior, preserve both findings and ask the user for a decision. Publish only sanitized summaries to the dashboard. A resumed run revalidates saved decisions against a fresh base.
-
 ## Scheduling and display
 
-Start on one hosted machine. Give independent sessions separate directories and explicit file ownership. Queue overlapping tasks. A shared scheduler must account for multiple requests inside an editing session. Begin with serialized model sessions where quota is uncertain. Permit overlap only after measuring provider usage and enforcing a shared time and request budget. Stop cleanly when the remaining job time cannot cover verification.
-
-The dashboard should display parallel role lanes, assignments, a message timeline and the integration point. Selecting an agent should show its task, evidence, tool actions, validated findings, elapsed time and available usage counts. Show unavailable metrics explicitly. The timeline should let a reviewer trace a finding to a repair and its verification.
+One hosted runner runs specialist sessions sequentially. The dashboard shows handoffs inside the shared stages. Inspect the implementation stage to see team messages, workspace tools and the integrated change. Independent parallel lanes and per-role model usage counters are future work.
 
 [Guide](README.md) · [Next — Rollout and evaluation](07-evaluation.md)
