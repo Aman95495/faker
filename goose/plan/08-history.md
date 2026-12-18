@@ -79,3 +79,7 @@ A hosted manifest check listed the five nested Markdown prompts as missing from 
 ## Restrict planning citations
 
 A hosted documentation task stopped when the verification stage cited an absent test path. Name checks in points and cite only supplied files. Empty citations are allowed. The original validation remains enforced.
+
+## Interpret indirect review feedback
+
+Distinguish explanation, indirect changes, suggested approaches, verification and ambiguous requests. Test the hosted review path with unlabeled comments and no extra launcher guidance.

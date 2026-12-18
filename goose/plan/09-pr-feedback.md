@@ -4,6 +4,10 @@
 
 Goose leaves conversations open. A developer who can reply but cannot resolve threads can still participate in every round. An authorized human decides whether to resolve threads, approve, merge, close or continue the PR.
 
+## Reading ordinary reviews
+
+Reviewers can write naturally. Goose infers whether to explain behavior, evaluate an approach, propose an edit or ask for a decision. A polite question can be a request for change. Suggested code is evidence to assess, never a command to run. For verification questions the initial reviewer can inspect supplied evidence only. It must distinguish inspection from tests actually run. Changes go through the configured checks before publication.
+
 ## Commands
 
 ```bash
