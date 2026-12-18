@@ -15,7 +15,7 @@ from goose.runner.publish import GOOSE, Refusal
 
 EVIDENCE = {"README.rst": "Locale names are normalized."}
 SETTINGS = {"edit": ["README.rst"], "focused": [], "full": []}
-OK = {"status": "ok", "paths": ["README.rst"], "points": ["Document locale normalization."]}
+OK = {"status": "ok", "paths": ["README.rst"], "points": ["Document locale normalization.", "Missing locale."]}
 
 
 def run(ask, saved=None, state=None):
@@ -27,7 +27,7 @@ class ResumeTests(unittest.TestCase):
     def test_clarification_resumes_at_the_stage_that_asked(self):
         question = dict(OK, status="needs_clarification", points=["Which locale should the example use?"])
         state = {}
-        ask = Mock(side_effect=[OK, OK, question])
+        ask = Mock(side_effect=[OK, dict(OK, points=["one", "two", "A: first"]), question])
         (result, outcome), output = run(ask, state=state)
         self.assertEqual((result, outcome), (None, "plan needs_clarification"))
         self.assertIn("Goose question: Which locale should the example use?", output)
@@ -52,7 +52,18 @@ class ResumeTests(unittest.TestCase):
 
     def test_edit_feedback_is_restored_only_after_a_complete_plan(self):
         saved = {
-            "handoffs": {stage: OK for stage in PLAN_STAGES},
+            "handoffs": {
+                stage: dict(
+                    OK,
+                    points={
+                        "brainstorm": ["one", "two", "A: one"],
+                        "simplicity-first": ["one", "two", "three"],
+                        "goal-driven-execution": ["a - verify: one", "b - verify: two"],
+                        "plan-review": ["R1: done", "R2: done"],
+                    }.get(stage, OK["points"]),
+                )
+                for stage in PLAN_STAGES
+            },
             "feedback": ["Keep the example under ten lines."],
             "failures": {"full 1": "AssertionError in test_proxy"},
         }
@@ -95,14 +106,14 @@ class TextTests(unittest.TestCase):
         self.assertIn("exceeds", text_error("x" * 4001, 4000))
 
     def test_prompt_files_fit_the_recipe(self):
-        for path in sorted((GOOSE / "prompts").glob("*.md")):
+        for path in sorted((GOOSE / "prompts").glob("*/*.md")):
             with self.subTest(prompt=path.name):
                 text = path.read_text(encoding="utf-8")
                 self.assertTrue(0 < len(text) <= 6000)
                 # Goose renders recipe prompts as templates.
                 self.assertNotRegex(text, r"\{[{%#]")
         self.assertEqual(
-            {path.stem for path in (GOOSE / "prompts").glob("*.md")},
+            {path.stem for path in (GOOSE / "prompts" / "singleAgent").glob("*.md")},
             {*PLAN_STAGES, "edit", "repair", "change-review"},
         )
 

@@ -20,6 +20,23 @@ def batch(number):
 
 
 class ViewerTests(unittest.TestCase):
+    @patch("goose.dashboard.server.urlopen")
+    @patch("goose.dashboard.server.time.sleep")
+    @patch("goose.dashboard.server.time.monotonic", side_effect=[1, 20])
+    def test_rejected_candidate_is_not_a_success(self, clock, sleep, urlopen):
+        from goose.dashboard.server import follow
+
+        data = dict(
+            status="completed",
+            draft=None,
+            conclusion="success",
+            events=[
+                dict(stage="publish", status="skipped", time=1, message="no reviewed candidate after three attempts")
+            ],
+        )
+        urlopen.return_value.__enter__.side_effect = lambda: io.StringIO(json.dumps(data))
+        self.assertEqual(follow("http://127.0.0.1:1234/example/"), 1)
+
     def test_redacted_data_and_assets(self):
         self.assertNotIn("placeholder", str(list(records(batch(2)))))
         self.assertIn(b"style.css", page())

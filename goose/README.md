@@ -29,8 +29,8 @@ Everything Goose needs lives in `goose/`. To move it to another repository:
    | File | Change it for each repo? | What it controls |
    | --- | --- | --- |
    | `project.yml` | **Yes, always** | `context`, `search` and `edit` paths, the Docker `image`, `setup` commands, `focused` and `full` checks, the optional `targeted` test command, and `agent` (harness, provider, model, key variable, pacing) |
-   | `swarm.yml` | When using swarm | Match the project test paths and assign each planning stage to a role |
-   | `prompts/*.md` | Optional | Stage guidance. Add repo-specific rules here, or list an `AGENTS.md` in `context` |
+   | `swarm.yml` | When using swarm | Set test ownership, available specialists and the manager’s delegation budget |
+   | `prompts/*/*.md` | Optional | Stage guidance. Add repo-specific rules here, or list an `AGENTS.md` in `context` |
    | `flow.yml` | Optional | Which planning stages run, their order, and their roles |
    | `install/goose.yml` | Only to pin a different harness version | The Actions workflow; `setup.sh` copies it to `.github/workflows/` |
 
@@ -90,7 +90,11 @@ The agent has no shell. Each check runs in a fresh container with a read-only ch
 
 Each editing session has a limit of 40 turns or 15 minutes. If the final summary is malformed, the session reaches a limit or transient provider retries run out, the runner can still validate changes left in the workspace. The files must pass the same scope, syntax and review checks. Retries and repairs within one run share those files. A separate [resumed run](#resume-a-stopped-run) starts with a fresh checkout.
 
-## Change the flow
+## Choose a workflow
+
+The single-agent flow uses \`prompts/singleAgent\`. [Swarm mode](plan/06-swarm.md) uses \`prompts/multiAgent\` and private assignments. [Review rounds](plan/09-pr-feedback.md) use \`prompts/reviewAddressAgent\` and can delegate the grouped edit with \`--swarm --pr\`. Only the runner executes tests for the swarm. Version 2 checkpoints require the new contracts. Start a fresh run for older checkpoints.
+
+## Change the single-agent flow
 
 `flow.yml` lists 1 to 12 planning stages in order. Each requires an `id` and a dashboard `label`. Optional `about` text describes the stage in the inspector. The stage rail follows the configured order. Keep `swarm.yml` roles in sync with every added or removed stage. Three settings connect planning to editing.
 
@@ -98,11 +102,11 @@ Each editing session has a limit of 40 turns or 15 minutes. If the final summary
 - `edit_handoffs`: the stages whose outputs the editor and repair stages see.
 - `pr_notes`: the stages whose points appear in the draft PR.
 
-- **Add a stage:** create `prompts/<id>.md` and add `{"id": "<id>", "label": "..."}` to `plan` where it should run. The dashboard, progress events, resume and tests pick it up automatically.
+- **Add a stage:** create `prompts/singleAgent/<id>.md` and add `{"id": "<id>", "label": "..."}` to `plan` where it should run. The dashboard, progress events, resume and tests pick it up automatically.
 - **Edit a stage:** change its prompt file. Prompts must contain 1 to 6,000 characters and must not contain `{{`, `{%` or `{#`; the tests enforce both.
 - **Remove or reorder stages:** change `plan`, and keep the roles pointing at stages that still exist. `setup.sh` and the tests reject a flow whose stage has no prompt, whose id is reserved, or whose roles name a missing stage.
 
-Every planning stage returns the same JSON handoff: `status`, 1 to 4 `points` and up to 6 cited `paths`. A status other than `ok` stops planning. Unsafe stops cannot be resumed. The steps after planning are fixed, because the runner's safety guarantees depend on them: edit, change review, isolated verification, at most two repairs, then publication. Only their prompts (`edit.md`, `repair.md`, `change-review.md`) and the session tools can change.
+Single-agent stages share the following fields, with stage-specific rules in \`runner/contracts.py\` for order, coverage and file selection. `status`, 1 to 4 `points` and up to 6 cited `paths`. A status other than `ok` stops planning. Unsafe stops cannot be resumed. The steps after planning are fixed, because the runner's safety guarantees depend on them: edit, change review, isolated verification, at most two repairs, then publication. Only their prompts (`edit.md`, `repair.md`, `change-review.md`) and the session tools can change.
 
 ## Folder layout
 

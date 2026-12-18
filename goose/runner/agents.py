@@ -14,14 +14,15 @@ import time
 
 from pathlib import Path
 
+from goose.runner import contracts
 from goose.runner.progress import GOOSE, SECRET, RepairableFormat, TransientError, log
 from goose.runner.publish import Refusal
 
 HANDOFF_CONTRACT = (
     "Return one JSON object with status (ok, needs_clarification, revise, or unsafe), "
     "points (an array of 1 to 4 nonempty, single-line printable strings, each at most 280 characters), "
-    "and paths (up to 6 distinct exact file keys from evidence or the supplied change under review, "
-    "or [] if none apply). Never infer paths from commands or file references in prose."
+    "and paths (choose 1 to 3 distinct citation IDs, at most 6, "
+    'or [] if none apply). For paths use short IDs from citation_paths, for example ["@1"]. Never invent IDs. Use actual file names for any assignment read/write lists.'
 )
 SESSION_CONTRACT = (
     "Work with the workspace tools until your assigned part is done and the focused checks pass. Then reply with only one "
@@ -40,7 +41,7 @@ PACKET_GUIDE = (
     "and the benign maintenance goal within the configured edit_scope."
 )
 NO_TOOLS = " No tools are available: never call a tool. Everything you need is in the packet, so answer in one message."
-SESSIONS = ("edit", "repair", "swarm/tester", "swarm/implementer")
+SESSIONS = ("edit", "repair", "review/edit", "review/repair", "swarm/tester", "swarm/implementer")
 PROVIDER_ERRORS = (
     (
         rb"resource_exhausted|rate_limit|too many requests|\b(?:http|status(?: code)?|api error:?)\D{0,8}429\b",
@@ -103,9 +104,16 @@ class Agent:
             raise Refusal(f"Missing Actions secret {name}.")
 
     def instructions(self, stage, packet):
-        guidance = (GOOSE / "prompts" / f"{stage}.md").read_text(encoding="utf-8")
+        guidance = (contracts.prompt(stage)).read_text(encoding="utf-8")
         if not 0 < len(guidance) <= 6000:
             raise Refusal(f"Stage {stage} has an empty or oversized prompt.")
+        guidance += "\n" + contracts.rule(stage, packet.get("handoffs", {}))
+        if stage == "swarm/manager":
+            guidance += (
+                " For ok the mandatory top-level target must be one of: "
+                + ", ".join(packet["available"])
+                + ". Cite at least one file."
+            )
         if "role" in packet:
             guidance = f"Team role: {packet['role']}. " + guidance
         if "schema_repair" in packet:
@@ -113,6 +121,9 @@ class Agent:
             if stage not in SESSIONS:
                 guidance += " Regenerate from the evidence. Keep each point under 200 characters."
         contract = SESSION_CONTRACT if stage in SESSIONS else HANDOFF_CONTRACT
+        if stage in ("swarm/implementer", "swarm/tester"):
+            contract = contract.replace(" and the focused checks pass", "")
+        contract += contracts.shape(stage, packet.get("handoffs", {}), packet.get("available", ()))
         return f"{guidance.strip()} {contract} Output only the JSON object."
 
     def embedded(self, stage, packet, workspace=None):

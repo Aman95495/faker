@@ -11,10 +11,11 @@ Goose takes a maintenance request, works on a temporary copy of the project in G
 | [03 · Inside the runner](03-runner.md) | Follow one task through prompts, workspace tools, tests and publication |
 | [04 · Operate and debug](04-operations.md) | Read the dashboard, interpret failures and decide what to retry |
 | [05 · File map](05-files.md) | Find every Goose source file, prompt, test and installed copy |
-| [06 · Coordinated swarm](06-swarm.md) | Roles, messages, isolation, scheduling and a worked example |
+| [06 · Coordinated swarm](06-swarm.md) | Delegation, permissions and private assignments |
 | [07 · Rollout and evaluation](07-evaluation.md) | Implementation order and how to compare workflows and models |
 | [08 · Change history](08-history.md) | What changed, evidence and the update template |
 | [09 · Follow up on a PR](09-pr-feedback.md) | Repeated review rounds, same-branch updates and automatic thread replies in either mode |
+| [10 · Redesign checklist](10-delivery.md) | Implementation status and historical benchmark controls |
 
 **Reading locally** — Open this file in Markdown Preview in VS Code. The three diagrams are ordinary SVG files and open independently. [Current execution](03-execution.svg) · [Swarm coordination](06-coordination.svg)
 

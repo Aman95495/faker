@@ -17,18 +17,18 @@ Paths below are relative to [goose/](../). The numbered documents and illustrati
 
 | File | What to edit here |
 | --- | --- |
-| [context.md](../prompts/context.md) | Evidence reading and gap reporting |
-| [brainstorm.md](../prompts/brainstorm.md) | Alternatives and trade-offs |
-| [think-before-coding.md](../prompts/think-before-coding.md) | Assumptions and clarification rules |
-| [simplicity-first.md](../prompts/simplicity-first.md) | Reuse and minimal scope |
-| [surgical-changes.md](../prompts/surgical-changes.md) | Planned files and exclusions |
-| [goal-driven-execution.md](../prompts/goal-driven-execution.md) | Acceptance criteria and proof |
-| [plan-review.md](../prompts/plan-review.md) | Approval or revision of the plan |
-| [edit.md](../prompts/edit.md) | Editor behavior, regression tests and cleanup |
-| [change-review.md](../prompts/change-review.md) | Review severity, consequences and verdicts |
-| [review/triage.md](../prompts/review/triage.md) | Classify a request or answer a question before editing. |
-| [review/answer.md](../prompts/review/answer.md) | Verify each requested fix against the combined diff. |
-| [repair.md](../prompts/repair.md) | Reproduction, diagnosis and correction |
+| [context.md](../prompts/singleAgent/context.md) | Evidence reading and gap reporting |
+| [brainstorm.md](../prompts/singleAgent/brainstorm.md) | Alternatives and trade-offs |
+| [think-before-coding.md](../prompts/singleAgent/think-before-coding.md) | Assumptions and clarification rules |
+| [simplicity-first.md](../prompts/singleAgent/simplicity-first.md) | Reuse and minimal scope |
+| [surgical-changes.md](../prompts/singleAgent/surgical-changes.md) | Planned files and exclusions |
+| [goal-driven-execution.md](../prompts/singleAgent/goal-driven-execution.md) | Acceptance criteria and proof |
+| [plan-review.md](../prompts/singleAgent/plan-review.md) | Approval or revision of the plan |
+| [edit.md](../prompts/singleAgent/edit.md) | Editor behavior, regression tests and cleanup |
+| [change-review.md](../prompts/singleAgent/change-review.md) | Review severity, consequences and verdicts |
+| [review/triage.md](../prompts/reviewAddressAgent/triage.md) | Classify a request or answer a question before editing. |
+| [review/answer.md](../prompts/reviewAddressAgent/answer.md) | Verify each requested fix against the combined diff. |
+| [repair.md](../prompts/singleAgent/repair.md) | Reproduction, diagnosis and correction |
 
 ## runner/ · Code running in Actions
 
@@ -101,12 +101,16 @@ cmp goose/install/goose-tests.yml .github/workflows/goose-tests.yml
 
 ### Swarm phase 1 · File ownership
 
-[swarm.yml](../swarm.yml) maps planning stages to roles and defines test ownership. [swarm.py](../runner/swarm.py) coordinates isolated workspaces. [test_swarm.py](../tests/test_swarm.py) verifies integration and tool boundaries.
+[swarm.yml](../swarm.yml) limits specialist selection and consultation count and defines test ownership. [swarm.py](../runner/swarm.py) coordinates isolated workspaces. [test_swarm.py](../tests/test_swarm.py) verifies integration and tool boundaries.
 
 ### Swarm phase 2 · Coordination
 
-[coordinate.md](../prompts/swarm/coordinate.md) assigns owners. [tester.md](../prompts/swarm/tester.md) guides regression work. [implementer.md](../prompts/swarm/implementer.md) guides production edits.
+[coordinate.md](../prompts/multiAgent/coordinate.md) assigns owners. [tester.md](../prompts/multiAgent/tester.md) guides regression work. [implementer.md](../prompts/multiAgent/implementer.md) guides production edits.
 
 ### Swarm phase 3 · Dispatch
 
 [test_launcher.py](../tests/test_launcher.py) exercises the real launcher using temporary Git and GitHub stand-ins.
+
+Review prompts in `reviewAddressAgent/` include group (reconcile feedback), edit and repair (target the review), change-review (independent diff gate) and verify (answer from actual checks). The shared implementation loop runs only after triage.
+
+The multiAgent manager prompt picks a researcher, architect or test investigator (investigate). The gate prompt checks the proposal. The reviewer prompt checks the integrated diff. [contracts.py](../runner/contracts.py) selects prompt folders and validates the single-agent planning structure.

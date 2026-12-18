@@ -141,3 +141,10 @@ for (let i = 0; i < 9; i++) {
   assert.notDeepEqual(rest, pose(0.45));
   assert.notDeepEqual(rest, pose(1, 1));
 }
+const history = G.segments('Prompt\n[{"path":"test.py","messages":[{"body":"<script>example</script>"}]}]\nStage');
+assert.equal(history[1][0].messages[0].body, "<script>example</script>");
+assert.equal(G.segments("[truncated")[0], "[truncated");
+const routed = G.derive(manifest, { mode: "swarm", status: "in_progress", events: [] });
+assert.equal(routed.stages[0].label, "Manager & specialists");
+assert.equal(routed.byId.has("brainstorm"), false);
+assert.equal(G.derive(manifest, { review: 4, events: [] }).stages[0].label, "Review triage");

@@ -231,6 +231,27 @@ class Watcher:
             if draft.get("head", {}).get("ref") == f"goose/run-{self.run}" and draft.get("draft") is True:
                 with self.lock:
                     self.state["draft"] = f"https://github.com/{self.repo}/pull/{int(draft['number'])}"
+                head = draft["head"]
+                sha = head.get("sha", "")
+                if (
+                    self.commit == sha
+                    or not re.fullmatch("[0-9a-f]{40}", sha)
+                    or (head.get("repo") or {}).get("full_name") != self.repo
+                ):
+                    return
+                record = json.loads(gh(f"repos/{self.repo}/commits/{sha}"))
+                if (
+                    record["sha"] != sha
+                    or record["commit"]["message"].strip() != f"Goose maintenance task (run {self.run})"
+                ):
+                    return
+                files = [
+                    dict(path=safe_text(item["filename"], 200), patch=safe_text(item.get("patch", ""), 4000))
+                    for item in record["files"][:6]
+                ]
+                with self.lock:
+                    self.state["change"] = dict(sha=sha, files=files)
+                    self.commit = sha
                 break
 
     def snapshot(self):
@@ -307,7 +328,7 @@ def manifest():
 
 
 def page():
-    roles = json.loads((HERE.parent / "swarm.yml").read_text())["roles"]
+    roles = {}  # Actual assignments arrive in run events.
     data = json.dumps({"stages": manifest(), "plan": [stage["id"] for stage in FLOW["plan"]], "roles": roles})
     # A JSON data block is never executed, so the strict script-src policy holds. Escaping < keeps text inside it.
     safe = data.replace("<", "\\u003c")
@@ -425,7 +446,17 @@ def follow(url):
                     print(f"Goose PR: https://github.com/{data['repo']}/pull/{data['review']}", flush=True)
                 if data["draft"]:
                     print(f"Goose draft: {data['draft']}", flush=True)
-                print(f"Goose outcome: {data['conclusion']}", flush=True)
+                reason = next(
+                    (
+                        e["message"]
+                        for e in reversed(data["events"])
+                        if e["stage"] == "publish" and e["status"] == "skipped"
+                    ),
+                    None,
+                )
+                print(f"Goose outcome: {reason or data['conclusion']}", flush=True)
+                if reason == "no reviewed candidate after three attempts":
+                    return 1
                 if data["conclusion"] != "success":
                     return 1
                 return 0 if data["draft"] else 3

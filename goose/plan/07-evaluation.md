@@ -7,7 +7,7 @@ The question is whether coordination improves the change a maintainer receives. 
 | Phase | Deliverable | Evidence required before moving on |
 | --- | --- | --- |
 | 1. Selection | Mode parsing in the launcher and workflow, plus `goose/swarm.yml`. | Old commands, file input and old checkpoints still select single mode. Invalid combinations stop before dispatch. |
-| 2. Roles | Role instructions in `prompts/swarm/` and coordinator in `runner/swarm.py`. | Each role returns a validated finding. Ambiguity stops editing. |
+| 2. Roles | Role instructions in `prompts/multiAgent/` and coordinator in `runner/swarm.py`. | Each role returns a validated finding. Ambiguity stops editing. |
 | 3. Memory and scheduling | The Team class keeps scoped messages and schedules serial sessions with a deadline. | Reject stale messages and unauthorized assignments. Simulate provider waits, timeouts and budget exhaustion. |
 | 4. Editing | Team.integrated() combines isolated changes against one base. | Conflicting paths fail safely. Enforce the combined six-file budget. Validate deterministic integration order. |
 | 5. Verification | Route independent review and test failures back to owners. Reuse the trusted publisher. | Cover passing, failing, unsafe, empty and moved-base cases. A publication retry creates no duplicate draft. |

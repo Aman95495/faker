@@ -127,3 +127,31 @@ Replaced the metro map with a chronological stage view, six-role swarm canvas an
 ## Give the mascots independent 3D movement
 
 The local WebGL renderer builds the Goose characters from parametric surfaces. Head, beak, eyes, wings and props move separately, with a smile on selection. No external 3D library, hosted assets or credentials are required. The viewer retains the lightweight image fallback and motion controls.
+
+## December 2026 · Workflow redesign
+
+- Preserved the pre-change baseline and separated the three prompt families. Added ordered planning contracts, acceptance IDs and checkpoint version 2.
+- Replaced general planning for PR comments with intent triage, grouped edits, evidence-based answers and pending receipts.
+- Replaced fixed swarm planning with manager-selected investigations. Removed peer workspace synchronization and interactive specialist test execution. Independent integration checks remain mandatory.
+- Added structured activity, readable prior handoffs and locally fetched publication previews. Checked recorded review events and synthetic single and swarm runs in Chrome at 1440 and 390 pixels.
+- Track the controlled trials in [the delivery checklist](10-delivery.md).
+
+### Response templates
+
+The short-ID bug run passed six planning stages but failed the final coverage contract. The manager trial also stopped on a missing or invalid target. Each built-in planning stage now supplies a concrete response template. Review templates enumerate exactly the required IDs. Manager choices always come from the allowed roles for that turn. The validator still checks each returned decision.
+
+### Exhausted attempts
+
+A hosted run returned a successful process status after the reviewer rejected all three candidates. The runner now exits unsuccessfully on exhaustion. Older events with that outcome show “No accepted change” in the updated dashboard. Explicit unsafe session responses stop before review.
+
+### Context after real-task evaluation
+
+A worker duplicated an existing helper while its manager lacked the relevant sibling module. The runner now ranks focused counterparts and their referenced siblings within existing approved search hits. No role gets broader permissions. See [trial measurements](10-delivery.md) for the evidence and environment correction.
+
+### Readable tool refusals
+
+The feature trial exposed indistinguishable replacement and permission errors. Added fixed safe reason labels for future activity events. Existing event history cannot recover missing reasons.
+
+### Repair consistency
+
+A repeated review of an unsuccessful feature candidate produced a different verdict. The runner now remembers rejected file sets for this run and compares actual content before spending a second review on one. Provider failure without fresh files propagates as a provider error. Tests cover both outcomes.

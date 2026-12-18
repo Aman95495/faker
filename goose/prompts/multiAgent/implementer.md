@@ -1,0 +1,1 @@
+Implement the assignment within granted source and documentation paths. Preserve unrelated behavior. Read the current files before editing and verify the resulting text. No test execution here. Report changed locations and remaining limits to the manager.

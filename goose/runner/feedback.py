@@ -86,6 +86,7 @@ def pending(thread, authorized, delivered=()):
     if thread["isResolved"]:
         return None
     history = []
+    pending_replies = {}
     delivered = set(delivered)
     for comment in thread["comments"]:
         author = comment.get("author") or {}
@@ -95,6 +96,9 @@ def pending(thread, authorized, delivered=()):
             marker = re.search(r"<!-- goose-review:([a-f0-9]{64}) -->$", comment["body"])
             if marker:
                 delivered.add(marker[1])
+            waiting = re.search(r"<!-- goose-pending:([a-f0-9]{64}):([a-f0-9]{64}) -->$", comment["body"])
+            if waiting:
+                pending_replies[waiting[1]] = waiting[2]
         elif author.get("__typename") == "User" and authorized(author["login"]):
             history.append(comment)
     if history and ACK.fullmatch(history[-1]["body"]):
@@ -112,6 +116,7 @@ def pending(thread, authorized, delivered=()):
         messages.append({"author": item["author"]["login"], "body": body})
     return {
         "key": key,
+        "last_pending": pending_replies.get(key),
         "root": thread["comments"][0]["databaseId"],
         "path": thread["path"],
         "line": thread["line"],
@@ -134,6 +139,7 @@ def discussions(repository, number, authorized):
     """General comments and review summaries receive linked top-level replies."""
     root = f"repos/{repository}"
     comments = list(rest_pages(f"{root}/issues/{number}/comments"))
+    pending_replies = {}
     delivered = set()
     for comment in comments:
         author = comment.get("user") or {}
@@ -141,6 +147,9 @@ def discussions(repository, number, authorized):
             marker = re.search(r"<!-- goose-review:([a-f0-9]{64}) -->$", comment["body"])
             if marker:
                 delivered.add(marker[1])
+            waiting = re.search(r"<!-- goose-pending:([a-f0-9]{64}):([a-f0-9]{64}) -->$", comment["body"])
+            if waiting:
+                pending_replies[waiting[1]] = waiting[2]
     for kind, items in (
         ("issuecomment", comments),
         ("pullrequestreview", rest_pages(f"{root}/pulls/{number}/reviews")),
@@ -164,6 +173,7 @@ def discussions(repository, number, authorized):
                 "kind": kind,
                 "root": item["id"],
                 "key": key,
+                "last_pending": pending_replies.get(key),
                 "messages": [{"author": author["login"], "body": body}],
             }
 

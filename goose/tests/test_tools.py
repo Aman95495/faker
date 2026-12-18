@@ -16,6 +16,7 @@ from goose.runner import tools
 from goose.runner.agents import GooseAgent, make_agent
 from goose.runner.pipeline import PLAN_STAGES, pipeline
 from goose.runner.publish import GOOSE
+from goose.tests.test_contracts import accepted
 
 SOURCE = "def f(x):\n    return x\n"
 OK = {"status": "ok", "paths": ["faker/a.py"], "points": ["Fine."]}
@@ -141,6 +142,10 @@ class FakeWorkspace:
         return self.outcomes.pop(0), ["read_file faker/a.py: 1: def f(x):"]
 
 
+PLAN = [accepted(stage, "faker/a.py") for stage in PLAN_STAGES]
+REVIEW = accepted("change-review", "faker/a.py")
+
+
 class SessionLoopTests(unittest.TestCase):
     def run_pipeline(self, ask, outcomes, results):
         tree = Mock(sha="a" * 40, text=lambda path: SOURCE if path == "faker/a.py" else None, validate=Mock())
@@ -155,7 +160,7 @@ class SessionLoopTests(unittest.TestCase):
 
     def test_session_files_are_reviewed_verified_and_published(self):
         fixed = {"faker/a.py": SOURCE.replace("return x", "return -x")}
-        ask = Mock(side_effect=[OK] * len(PLAN_STAGES) + [{"status": "ok", "points": ["Negated f."]}, OK])
+        ask = Mock(side_effect=PLAN + [{"status": "ok", "points": ["Negated f."]}, REVIEW])
         (result, outcome), checks = self.run_pipeline(ask, [fixed], [({"focused 1": "passed"}, {})])
         self.assertEqual(outcome, "passed")
         self.assertEqual(result["files"], fixed)
@@ -167,7 +172,7 @@ class SessionLoopTests(unittest.TestCase):
 
     def test_a_session_without_changes_spends_an_attempt_and_repair_continues(self):
         fixed = {"faker/a.py": SOURCE.replace("return x", "return -x")}
-        replies = [OK] * len(PLAN_STAGES) + [{"status": "ok", "points": ["Done."]}, {"status": "ok"}, OK]
+        replies = PLAN + [{"status": "ok", "points": ["Done."]}, {"status": "ok"}, REVIEW]
         ask = Mock(side_effect=replies)
         (result, outcome), _ = self.run_pipeline(ask, [{}, fixed], [({"focused 1": "passed"}, {})])
         self.assertEqual(outcome, "passed")
@@ -180,14 +185,59 @@ class SessionLoopTests(unittest.TestCase):
         from goose.runner.progress import TransientError
 
         fixed = {"faker/a.py": SOURCE.replace("return x", "return -x")}
-        ask = Mock(side_effect=[OK] * len(PLAN_STAGES) + [TransientError("model provider service error")] * 3 + [OK])
+        ask = Mock(side_effect=PLAN + [TransientError("model provider service error")] * 3 + [REVIEW])
         with patch("goose.runner.progress.time.sleep"):
             (result, outcome), _ = self.run_pipeline(ask, [fixed, fixed], [({"focused 1": "passed"}, {})])
         self.assertEqual((outcome, result["files"]), ("passed", fixed))
 
+    def test_rejected_files_cannot_win_a_second_review_unchanged(self):
+        bad = {"faker/a.py": "pass"}
+        ask = Mock(
+            side_effect=PLAN + [{"status": "ok"}, dict(REVIEW, status="revise"), {"status": "ok"}, {"status": "ok"}]
+        )
+        (result, outcome), checks = self.run_pipeline(
+            ask, [bad, bad.copy(), bad.copy()], [({"focused 1": "passed"}, {})]
+        )
+        self.assertIsNone(result)
+        self.assertIn("no reviewed candidate", outcome)
+        self.assertEqual(checks.call_count, 1)
+        self.assertEqual(sum(c.args[0] == "change-review" for c in ask.call_args_list), 1)
+
+    def test_provider_failure_during_unchanged_repair_stops(self):
+        from goose.runner.progress import TransientError
+
+        bad = {"faker/a.py": "pass"}
+        ask = Mock(
+            side_effect=PLAN + [{"status": "ok"}, dict(REVIEW, status="revise")] + [TransientError("rate limit")] * 3
+        )
+        with patch("goose.runner.progress.time.sleep"), self.assertRaises(TransientError):
+            self.run_pipeline(ask, [bad, bad.copy()], [({"focused 1": "failed"}, {"focused 1": "failure"})])
+
+    def test_refusals_show_categories_without_echoing_text(self):
+        from goose.runner.tools import summary
+
+        for error, label in [
+            ("old occurs 0 times in ", "text not found"),
+            ("old occurs 2 times in ", "multiple matches"),
+            ("Another specialist owns", "write outside assignment"),
+            ("The test budget", "test budget exhausted"),
+            ("unexpected", "refused"),
+        ]:
+            message = summary("replace_in_file", {}, error + " private text", True)
+            self.assertIn(label, message)
+            self.assertNotIn("private text", message)
+
+    def test_unsafe_session_never_falls_through_to_review(self):
+        from goose.runner.publish import Refusal
+
+        ask = Mock(side_effect=PLAN + [dict(status="unsafe", points=["stop"])])
+        with self.assertRaises(Refusal):
+            self.run_pipeline(ask, [{"faker/a.py": "pass"}], [])
+        self.assertEqual(ask.call_count, len(PLAN) + 1)
+
     def test_session_question_stops_for_clarification(self):
         question = {"status": "needs_clarification", "points": ["Should f round?"]}
-        ask = Mock(side_effect=[OK] * len(PLAN_STAGES) + [question])
+        ask = Mock(side_effect=PLAN + [question])
         (_, outcome), _ = self.run_pipeline(ask, [{}], [])
         self.assertEqual(outcome, "edit needs clarification")
 

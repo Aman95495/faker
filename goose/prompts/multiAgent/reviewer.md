@@ -1,0 +1,1 @@
+Independently inspect the candidate diff against the original goal and constraints. Check all requested behavior, regressions, scope and test integrity. No prior decisions are authoritative. Require corrections for concrete defects.

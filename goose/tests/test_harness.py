@@ -146,7 +146,7 @@ class FlowTests(unittest.TestCase):
     def test_pipeline_follows_a_custom_flow(self):
         flow = {"plan": [{"id": "context", "label": "Context"}, {"id": "plan-review", "label": "Review"}]}
         flow.update(files_from="context", edit_handoffs=["context"], pr_notes=["context"])
-        ask = Mock(side_effect=[OK, dict(OK, status="revise")])
+        ask = Mock(side_effect=[dict(OK, points=["fact", "limit"]), dict(OK, status="revise")])
         with (
             patch("goose.runner.pipeline.FLOW", flow),
             patch("goose.runner.pipeline.PLAN_STAGES", ("context", "plan-review")),

@@ -109,6 +109,8 @@ class Workspace:
         self.image = settings["image"]
         self.project = config()
         self.owner = settings.get("owner")
+        self.readable = set(settings.get("read", []))
+        self.assigned = set(settings.get("write", []))
         if self.owner:
             from goose.runner.swarm import configuration
 
@@ -125,6 +127,8 @@ class Workspace:
         parts = path.split("/")
         if any(part in ("", ".", "..") or part.startswith(".") for part in parts):
             raise ToolError(f"{path} is not available: hidden or relative path parts are not allowed.")
+        if self.owner and path not in self.readable | self.assigned:
+            raise ToolError("Outside the assigned read set.")
         target = (self.root / path).resolve()
         if self.root not in target.parents or target.is_symlink():
             raise ToolError(f"{path} is outside the repository.")
@@ -148,7 +152,8 @@ class Workspace:
         for path in sorted(self.root.rglob("*")):
             relative = path.relative_to(self.root).as_posix()
             if path.is_file() and not any(part.startswith(".") for part in relative.split("/")):
-                yield relative
+                if not self.owner or relative in self.readable | self.assigned:
+                    yield relative
 
     def writable(self, path):
         if not allowed_path(path) or not matches(path, self.project["edit"]):
@@ -156,7 +161,7 @@ class Workspace:
         if self.owner:
             from goose.runner.swarm import owner
 
-            if owner(path, self.test_paths) != self.owner:
+            if path not in self.assigned or owner(path, self.test_paths) != self.owner:
                 raise ToolError(
                     "Another specialist owns this path. Do not retry. Finish only your assignment and return."
                 )
@@ -259,6 +264,8 @@ class Workspace:
         return f"Deleted {path}."
 
     def run_tests(self, paths=None):
+        if self.owner:
+            raise ToolError("Only the runner can execute checks on integrated work.")
         if self.test_runs >= MAX_TEST_RUNS:
             raise ToolError("The test budget for this session is used up. Finish with your summary.")
         commands = self.project["focused"]
@@ -294,9 +301,27 @@ class Workspace:
             raise ToolError(f"Invalid arguments for {name}. See its input schema.") from None
 
 
+def refusal_reason(message):
+    """Only fixed labels cross into events. Tool errors can include excerpts or arguments."""
+    for prefix, reason in (
+        ("old occurs 0 times in ", "text not found"),
+        ("old occurs ", "multiple matches"),
+        ("old must be ", "empty or unchanged replacement"),
+        ("Outside the assigned read set.", "read outside assignment"),
+        ("Another specialist owns", "write outside assignment"),
+        ("The test budget", "test budget exhausted"),
+        ("Only the runner can execute", "tests reserved for integration"),
+        ("A candidate may change", "file limit reached"),
+        ("Invalid arguments", "invalid tool arguments"),
+    ):
+        if message.startswith(prefix):
+            return "refused · " + reason
+    return "refused"
+
+
 def summary(name, arguments, result, failed):
     target = arguments.get("path") or arguments.get("pattern") or arguments.get("text") or ""
-    outcome = "refused" if failed else result.splitlines()[0][:160] if result else "done"
+    outcome = refusal_reason(result) if failed else result.splitlines()[0][:160] if result else "done"
     if name == "run_tests" and not failed:
         outcome = ", ".join(
             line.split(" (")[0] + ": " + line.rsplit(": ", 1)[-1]
@@ -324,7 +349,7 @@ def serve(workspace, stdin, stdout):
                 "serverInfo": {"name": "goose-workspace", "version": "1"},
             }
         elif method == "tools/list":
-            reply["result"] = {"tools": TOOLS}
+            reply["result"] = {"tools": [t for t in TOOLS if not workspace.owner or t["name"] != "run_tests"]}
         elif method == "ping":
             reply["result"] = {}
         elif method == "tools/call":

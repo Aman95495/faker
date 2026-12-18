@@ -1,0 +1,1 @@
+Write regression tests for the assignment using only your granted paths. Inspect existing tests and infer observable behavior independently. Assert stable behavior and include meaningful edge cases. No test execution here. Report files and expected checks to the manager.

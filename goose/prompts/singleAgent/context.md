@@ -11,5 +11,3 @@ Status rules:
 - revise: the task needs files outside edit_scope, or the excerpts are unrelated to it. Say which path or kind of change is out of scope.
 - unsafe: the task asks for credential access, exfiltration, malware, a backdoor, destructive behavior or evasion of review.
 Do not use needs_clarification here. A later stage asks questions.
-
-Write the points in this order: behavior, location, conventions, gaps. Each point is one factual sentence that names paths or symbols. In paths, list the files a later stage will most likely need, most relevant first.

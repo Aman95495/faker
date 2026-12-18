@@ -16,6 +16,7 @@ import warnings
 
 from pathlib import Path
 
+from goose.runner import contracts
 from goose.runner.agents import (
     HANDOFF_CONTRACT,
     SESSION_CONTRACT,
@@ -45,14 +46,67 @@ from goose.runner.publish import (
     result_manifest,
 )
 
-CHECKPOINT_VERSION = 1
+CHECKPOINT_VERSION = 2
+
+
+def related_sources(tree, focused, ranked):
+    """Prefer focused test counterparts and their direct sibling references within search hits."""
+    stems = {re.sub(r"^test_|[._-](?:test|spec)$", "", Path(path).stem) for path in focused}
+    targets = [path for path in ranked if path not in focused and Path(path).stem in stems][:3]
+    referenced = set()
+    for path in targets:
+        try:
+            text = tree.text(path)
+        except Refusal:
+            continue
+        if text and not SECRET.search(text):
+            names = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]{2,}", text[:5000]))
+            for other in ranked:
+                if Path(other).parent == Path(path).parent and Path(other).stem in names and other not in targets:
+                    referenced.add(other)
+    return targets + [p for p in ranked if p in referenced][:3]
 
 
 def context(tree, task, settings):
-    terms = sorted(set(re.findall(r"[a-zA-Z][a-zA-Z_0-9]{3,}", task.lower())), key=lambda t: ("_" not in t, -len(t), t))
-    terms = [word for word in terms if word not in {"should", "using", "example", "change", "without", "existing"}][:7]
+    # Rank explicit API names, quoted symbols, acronyms and dotted identifiers above generic prose.
+    tokens = re.findall(r"[A-Za-z][A-Za-z_0-9]{2,}", task)
+    named = {token.lower() for token in tokens if "_" in token or any(c.isupper() for c in token[1:])}
+    named.update(re.findall(r"[a-z][a-z_0-9]{2,}(?=[(=]|\.[a-z])", task.lower()))
+    words = list(
+        dict.fromkeys(
+            t.lower()
+            for t in tokens
+            if t.lower()
+            not in {
+                "should",
+                "using",
+                "example",
+                "change",
+                "without",
+                "existing",
+                "the",
+                "and",
+                "with",
+                "for",
+                "fix",
+                "from",
+                "both",
+                "new",
+                "that",
+                "this",
+                "are",
+                "add",
+                "like",
+                "have",
+                "test",
+                "tests",
+            }
+        )
+    )
+    terms = sorted(words, key=lambda word: word not in named)[:20]
     scores = {}
     for term in terms:
+        hits = set()
         for pattern in settings["search"]:
             result = subprocess.run(
                 ["git", "-C", str(tree.repo), "grep", "-zilF", "-e", term, tree.sha, "--", f":(glob){pattern}"],
@@ -63,8 +117,24 @@ def context(tree, task, settings):
                 raise Refusal("Git could not search project context.")
             for match in result.stdout.split(b"\0")[:-1]:
                 path = match.decode().split(":", 1)[1]
-                scores[path] = scores.get(path, 0) + (8 if "_" in term else 1) + int(term in path.lower())
-    paths = list(dict.fromkeys(settings["context"] + sorted(scores, key=lambda path: (-scores[path], path))[:9]))
+                hits.add(path)
+        for path in hits:
+            weight = (3 if term in named else 1) / len(hits) ** 0.5
+            scores[path] = (
+                scores.get(path, 0) + weight + (4 if len(term) >= 4 and term in Path(path).stem.lower() else 0)
+            )
+    from goose.runner.publish import matches
+
+    focused = [
+        arg
+        for cmd in settings.get("focused", [])
+        for arg in cmd
+        if arg in tree.entries and matches(arg, settings["search"])
+    ]
+    ranked = sorted(scores, key=lambda path: (-scores[path], path))
+    paths = list(
+        dict.fromkeys(settings["context"] + focused[:3] + related_sources(tree, focused[:3], ranked) + ranked[:13])
+    )
     evidence = {}
     for path in paths[:16]:
         try:
@@ -75,7 +145,16 @@ def context(tree, task, settings):
             continue
         lines = text.splitlines()
         indexes = [i for i, line in enumerate(lines) if any(term in line.lower() for term in terms)]
-        indexes.sort(key=lambda i: not any("_" in term and term in lines[i].lower() for term in terms))
+        indexes.sort(
+            key=lambda i: (
+                -int(
+                    bool(re.search(r"\b(?:def|class|function|fn|func)\s+", lines[i]))
+                    and any(term in lines[i].lower() for term in named)
+                ),
+                -sum(term in lines[i].lower() for term in named.intersection(terms)),
+                -sum(term in lines[i].lower() for term in terms),
+            )
+        )
         selected = set(range(min(10, len(lines))))
         for match in indexes[:5]:
             selected.update(range(max(0, match - 3), min(len(lines), match + 10)))
@@ -110,13 +189,14 @@ def handoff(result, evidence):
     points, paths = result["points"], result["paths"]
     if SECRET.search(json.dumps(result, ensure_ascii=False)):
         raise InvalidAnswer("Stage handoff contains apparent credentials.")
-    if (
-        not isinstance(paths, list)
-        or len(paths) > 6
-        or any(not isinstance(path, str) or path not in evidence for path in paths)
-        or len(set(paths)) != len(paths)
-    ):
-        raise InvalidAnswer("Stage cited a path outside its packet.")
+    if not isinstance(paths, list) or any(not isinstance(path, str) for path in paths):
+        raise InvalidAnswer("Stage cited a path outside its packet (invalid citation type).")
+    if any(path not in evidence for path in paths):
+        raise InvalidAnswer("Stage cited a path outside its packet (unknown file).")
+    if len(set(paths)) != len(paths):
+        raise InvalidAnswer("Stage cited a path outside its packet (duplicate citation).")
+    if len(paths) > 6:
+        raise InvalidAnswer("Too many citations. Select at most six evidence files.")
     if error := observations_error(points):
         if result["status"] == "ok":
             raise MalformedObservations(error)
@@ -276,7 +356,7 @@ class AgentWorkspace:
         settings = {"root": str(self.root), "state": str(self.state), "stage": stage, "image": self.image}
         settings["events"] = os.environ.get("GOOSE_EVENTS", "")
         if hasattr(self, "owner"):
-            settings["owner"] = self.owner
+            settings.update(owner=self.owner, read=self.read, write=self.write)
         return [sys.executable, "-B", str(GOOSE / "runner" / "tools.py"), json.dumps(settings)]
 
     def summary(self):
@@ -383,17 +463,25 @@ class Checks:
 
 
 def model_stage(display, stage, packet, ask, validate, workspace=None):
-    instructions = (GOOSE / "prompts" / f"{stage}.md").read_text(encoding="utf-8")
+    instructions = contracts.prompt(stage).read_text(encoding="utf-8")
     contract = SESSION_CONTRACT if workspace else HANDOFF_CONTRACT
     request = packet["task"] + "".join(f"\n\nClarification: {text}" for text in packet.get("clarifications", []))
-    details = [("Task and stage instructions", request + "\n\n" + instructions + "\n\n" + contract)]
+    guidance = instructions + "\n" + contracts.rule(stage, packet["handoffs"])
+    contract += contracts.shape(stage, packet["handoffs"], packet.get("available", ()))
+    if workspace and stage.startswith("swarm/"):
+        contract = contract.replace(" and the focused checks pass", "")
+    details = [
+        ("Task", request),
+        ("Stage instructions", guidance + "\n" + contract),
+        ("Context paths", "\n".join(packet["evidence"])),
+    ]
     if stage == PLAN_STAGES[0]:
-        excerpts = "\n\n".join(f"{path}\n{text}" for path, text in packet["evidence"].items())
-        details.append(("Repository excerpts", excerpts))
-    else:
-        details.append(("Context paths", "\n".join(packet["evidence"])))
-        if packet["handoffs"]:
-            details.append(("Validated handoffs sent as context", json.dumps(packet["handoffs"], indent=2)))
+        details.append(
+            ("Repository excerpts", "\n\n".join(f"{path}\n{text}" for path, text in packet["evidence"].items()))
+        )
+    if packet["handoffs"] or "requests" in packet or "feedback" in packet:
+        used = {key: packet[key] for key in ("handoffs", "requirements", "requests", "feedback") if packet.get(key)}
+        emit(display, "active", "Reading prior decisions", [("Stage context", json.dumps(used, ensure_ascii=False))])
     if "diff" in packet:
         feedback = {
             "changed locations": [
@@ -402,16 +490,33 @@ def model_stage(display, stage, packet, ask, validate, workspace=None):
             "test feedback": packet.get("failed_checks", {}),
             "review feedback": packet.get("review", []),
         }
-        details.append(("Earlier candidate feedback", json.dumps(feedback, indent=2)))
+        emit(
+            display,
+            "active",
+            "Inspecting prior changes",
+            [("Earlier candidate feedback", json.dumps(feedback, indent=2))],
+        )
     emit(display, "active", "Starting the agent session" if workspace else "Preparing the model request", details)
 
     def invoke(correction):
-        request = dict(packet, schema_repair=correction) if correction else packet
+        refs = {f"@{i}": p for i, p in enumerate(packet["evidence"], 1)}
+        request = dict(packet, citation_paths=refs)
+        if correction:
+            request["schema_repair"] = correction
         if workspace:
             # A retried or repair session starts fresh: tell it what earlier sessions left in the files.
             request = dict(request, workspace_state=workspace.summary())
             return validate(ask(stage, request, workspace=workspace.tool_server(display)))
-        return validate(ask(stage, request))
+        result = ask(stage, request)
+        if stage == "swarm/coordinate" and isinstance(result, dict) and isinstance(result.get("assignments"), dict):
+            for job in result["assignments"].values():
+                if isinstance(job, dict):
+                    for key in ("read", "write"):
+                        if isinstance(job.get(key), list):
+                            job[key] = [refs.get(p, p) if isinstance(p, str) else p for p in job[key]]
+        if isinstance(result, dict) and isinstance(result.get("paths"), list):
+            result = dict(result, paths=[refs.get(p, p) if isinstance(p, str) else p for p in result["paths"]])
+        return validate(result)
 
     try:
         # The free tier often answers 503 or 429 for a minute or two; model calls get two waits.
@@ -423,6 +528,10 @@ def model_stage(display, stage, packet, ask, validate, workspace=None):
 
 def session_result(result):
     """An agent session's final message. The files it left are the candidate, so only the status matters here."""
+    if isinstance(result, dict) and (
+        result.get("status") == "unsafe" or SECRET.search(json.dumps(result, ensure_ascii=False))
+    ):
+        raise Refusal("Unsafe editing session response.")
     if not isinstance(result, dict) or result.get("status") not in ("ok", "needs_clarification", "no_change"):
         raise InvalidAnswer("The session must finish with status ok, needs_clarification or no_change.")
     points = result.get("points")
@@ -448,7 +557,7 @@ def finish_handoff(stage, result):
     )
 
 
-def restore(saved, evidence):
+def restore(saved, evidence, edit):
     """Return the still-valid planning prefix and earlier edit feedback from a checkpoint.
 
     Checkpoints never hold candidate files (artifacts are visible to repository readers), so a resumed run edits from its own base.
@@ -461,7 +570,7 @@ def restore(saved, evidence):
         if not isinstance(result, dict) or result.get("status") != "ok":
             break
         try:
-            handoffs[stage] = handoff(result, evidence)
+            handoffs[stage] = contracts.validate(stage, handoff(result, evidence), handoffs, evidence, edit)
         except InvalidAnswer:
             break
     if len(handoffs) < len(PLAN_STAGES):
@@ -495,7 +604,7 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
         emit(PLAN_STAGES[0], "failed", str(error))
         raise
     evidence.update(state.get("review_evidence", {}))
-    handoffs, feedback, failures = restore(saved, evidence)
+    handoffs, feedback, failures = restore(saved, evidence, settings["edit"])
     state.update(handoffs=handoffs, feedback=feedback, failures=failures)
     team = None
     if state.get("mode") == "swarm":
@@ -512,6 +621,14 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
     }
     if saved.get("clarifications"):
         packet["clarifications"] = saved["clarifications"]
+    if team:
+        handoffs.clear()
+        decision = team.plan(packet, ask)
+        finish_handoff(PLAN_STAGES[0], decision)
+        if decision["status"] != "ok":
+            state["unsafe"] = decision["status"] == "unsafe"
+            return None, "manager " + decision["status"]
+        return implement(tree, settings, packet, ask, checks, state, team)
     for stage in PLAN_STAGES:
         if stage in handoffs:
             emit(
@@ -522,20 +639,34 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
             )
             log("stage", f"{stage} restored")
             continue
-        request = packet
-        if team:
-            request = dict(packet, role=team.config["roles"][stage], messages=team.messages[-8:])
-        result = model_stage(stage, stage, request, ask, lambda reply: handoff(reply, evidence))
-        if team and result["status"] == "ok":
-            team.send(stage, request["role"], "team", result["points"], result["paths"], 0)
+        request = dict(packet, handoffs=handoffs.copy(), requirements=contracts.criteria(handoffs))
+        result = model_stage(
+            stage,
+            stage,
+            request,
+            ask,
+            lambda reply: contracts.validate(stage, handoff(reply, evidence), handoffs, evidence, settings["edit"]),
+        )
         finish_handoff(stage, result)
         log("stage", f"{stage} {result['status']}")
         if result["status"] != "ok":
             state["unsafe"] = result["status"] == "unsafe"
             return None, f"plan {result['status']}"
         handoffs[stage] = result
-    chosen = handoffs[FLOW["files_from"]]["paths"]
+    packet["requirements"] = contracts.criteria(handoffs)
+    return implement(tree, settings, packet, ask, checks, state, team)
+
+
+def implement(tree, settings, packet, ask, checks, state, team=None, review_round=False):
+    """Shared safety and test gates after a strategy has accepted a plan."""
+    handoffs, evidence, task = packet["handoffs"], packet["evidence"], packet["task"]
+    feedback, failures = state.get("feedback", []), state.get("failures", {})
+    dedicated = review_round or team is not None
+    chosen = list(evidence) if dedicated else handoffs[FLOW["files_from"]]["paths"]
+    prefix = "review/" if review_round else ""
+
     history, files, workspace = [], {}, None
+    rejected = []
     for attempt in range(1, 4):
         log("attempt", f"{attempt} of 3")
         edit = "edit" if attempt == 1 else "repair"
@@ -547,7 +678,7 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
         session_packet = dict(
             packet,
             evidence={path: excerpt for path, excerpt in evidence.items() if path in chosen},
-            handoffs={stage: handoffs[stage] for stage in FLOW["edit_handoffs"]},
+            handoffs=handoffs if dedicated else {stage: handoffs[stage] for stage in FLOW["edit_handoffs"]},
             diff=candidate_diff(tree, files) if files else "",
             failed_checks=failures,
             review=feedback,
@@ -560,12 +691,16 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
                     finish_handoff(edit_step, reply)
                     return None, "coordinator " + reply["status"]
             else:
-                reply = model_stage(edit_step, edit, session_packet, ask, session_result, workspace=workspace)
+                reply = model_stage(edit_step, prefix + edit, session_packet, ask, session_result, workspace=workspace)
         except (InvalidAnswer, TransientError) as exc:
             # An unusable final message or a provider outage after the retries: the files the session left still
             # count below. With no files there is nothing to judge, so a provider outage still ends the run.
-            if team or (isinstance(exc, TransientError) and not workspace.collect()[0]):
+            if team:
                 raise
+            if isinstance(exc, TransientError):
+                remaining = workspace.collect()[0]
+                if not remaining or remaining == files or remaining in rejected:
+                    raise
             reply = {"status": "ok", "points": [], "error": str(exc)[:280]}
         if reply["status"] == "needs_clarification":
             emit(edit_step, "clarification", "needs clarification: " + " ".join(reply["points"]))
@@ -591,6 +726,15 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
             emit(verify_step, "skipped", "No valid candidate to verify")
             log("attempt", f"{attempt} invalid: {feedback[0]}")
             continue
+        if proposed in rejected:
+            reason = "The repair repeats an already rejected candidate."
+            emit(edit_step, "failed", reason)
+            emit(review_step, "skipped", "Rejected files have not changed")
+            emit(verify_step, "skipped", "No new candidate to verify")
+            history.append(dict(attempt=attempt, review="invalid", checks={}))
+            feedback = [reason, *feedback[:3]]
+            state["feedback"] = feedback
+            continue
         files = proposed
         response = {
             path: {
@@ -613,10 +757,12 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
         diff = candidate_diff(tree, files)
         review = model_stage(
             review_step,
-            "change-review",
-            dict(packet, diff=diff),
+            "swarm/reviewer" if team else prefix + "change-review",
+            dict(packet, diff=diff, handoffs={} if team else handoffs),
             ask,
-            lambda reply: handoff(reply, {*evidence, *files}),
+            lambda reply: contracts.validate(
+                "change-review", handoff(reply, {*evidence, *files}), handoffs, evidence, settings["edit"]
+            ),
         )
         if team and review["status"] != "unsafe":
             team.send(review_step, "reviewer", "orchestrator", review["points"], review["paths"], attempt)
@@ -625,6 +771,8 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
         if review["status"] in ("unsafe", "needs_clarification"):
             state["unsafe"] = review["status"] == "unsafe"
             return None, f"change review {review['status']}"
+        if review["status"] == "revise":
+            rejected.append(files.copy())
         feedback = review["points"]
         try:
             results, failures = bounded(verify_step, lambda _: checks(files, attempt))
@@ -644,7 +792,9 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
         history.append({"attempt": attempt, "review": review["status"], "checks": results})
         if review["status"] == "ok" and (not failures or attempt == 3):
             outcome = "tests_failing" if failures else "passed"
-            notes = [point for stage in FLOW["pr_notes"] for point in handoffs[stage]["points"]]
+            notes = [
+                point for stage in (handoffs if dedicated else FLOW["pr_notes"]) for point in handoffs[stage]["points"]
+            ]
             result = {
                 "base": tree.sha,
                 "files": files,
@@ -702,11 +852,22 @@ def main():
             "change-review",
             "review/triage",
             "review/answer",
+            "review/group",
+            "review/edit",
+            "review/repair",
+            "review/change-review",
+            "review/verify",
+            "swarm/manager",
+            "swarm/researcher",
+            "swarm/investigate",
+            "swarm/architect",
+            "swarm/gate",
+            "swarm/reviewer",
             "swarm/coordinate",
             "swarm/tester",
             "swarm/implementer",
         ):
-            prompt = GOOSE / "prompts" / f"{stage}.md"
+            prompt = contracts.prompt(stage)
             if not prompt.is_file() or not 0 < len(prompt.read_text(encoding="utf-8").strip()) <= 6000:
                 raise Refusal(f"Missing, empty or oversized prompt for {stage}.")
         print("Goose project configuration is valid.")
@@ -765,6 +926,8 @@ def main():
     if result is None:
         emit("publish", "skipped", outcome)
     log("outcome", outcome)
+    if outcome == "no reviewed candidate after three attempts":
+        raise Refusal(outcome)
 
 
 if __name__ == "__main__":

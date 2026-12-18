@@ -1,12 +1,12 @@
 # 09 · Follow-up on an existing pull request
 
-**Single-agent and swarm updates verified in a private test repository.** The developer supplies the intent, task and constraints. Goose opens a draft with the change, execution summary and test evidence. The developer reviews the diff and submits comments. In each follow-up round, Goose works on the same PR branch and **replies in each relevant GitHub review thread**. The developer can ask for further changes as often as needed.
+**Dedicated review path under evaluation.** The developer supplies the intent, task and constraints. Goose opens a draft with the change, execution summary and test evidence. The developer reviews the diff and submits comments. In each follow-up round, Goose works on the same PR branch and **replies in each relevant GitHub review thread**. The developer can ask for further changes as often as needed.
 
 Goose leaves conversations open. A developer who can reply but cannot resolve threads can still participate in every round. An authorized human decides whether to resolve threads, approve, merge, close or continue the PR.
 
 ## Which steps run?
 
-Goose assesses each eligible item first. Questions alone can receive replies without planning, editing or running tests. When any item needs a change, one combined task runs all seven planning stages, implementation, independent review and project checks. Even formatting changes take that path today. A shorter route for localized edits is a future option. The publisher replies on the same PR without resolving threads. Reviewers should check the actual diff even when a reply says the request was addressed.
+Goose assesses each conversation for questions, verification requests, changes, suggestions and disagreements. Questions can receive a direct answer. Verification runs configured checks on the pinned PR head. For edits a single grouping call reconciles requests and conflicts, then the editor, independent review and test gates run. Each change needs confirmation against the tested diff before publication. The seven-stage general plan is bypassed. A pending receipt keeps blocked work eligible next round and suppresses an identical pending reply on the same head. Humans resolve threads.
 
 ## Reading ordinary reviews
 
@@ -66,7 +66,7 @@ The second request counts as new feedback even though the same thread is still o
 
 ## Current limits
 
-A round supports up to 12 outstanding conversations and 18,000 serialized feedback characters. The combined editing task still must fit the 12,000-character task limit. Review context includes bounded excerpts from up to six eligible changed files. Each requested change needs an affirmative diff check. Clarifications and blocked outcomes can produce replies without commits. Provider or infrastructure failures before an answer may require another dispatch. A PR round uses `--pr` again for further feedback. Checkpoint resume applies to new tasks.
+A round supports up to 12 outstanding conversations and 18,000 serialized feedback characters. Developer guidance remains subject to the task limit. Review context includes bounded excerpts from up to six eligible changed files. Each requested change needs an affirmative diff check. Clarifications and blocked outcomes can produce replies without commits. Provider or infrastructure failures before an answer may require another dispatch. A PR round uses `--pr` again for further feedback. Checkpoint resume applies to new tasks.
 
 ## Implementation boundaries
 
