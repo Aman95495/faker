@@ -103,3 +103,7 @@ Inline replies use discussion_r followed by the comment number. General comments
 ## Review the behavior a test proves
 
 A private swarm draft passed the suite yet tested repeatability instead of independence. The tester and reviewer now check the assertions against a plausible broken implementation. Passing checks alone cannot establish that the intended behavior is covered.
+
+## Route repairs by changed file ownership
+
+When a failed check names an edited file with line and column, include its owner. A single changed test with a lint error goes directly to the tester even when the coordinator chose implementation. Diagnostics never expand the editable scope.

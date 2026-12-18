@@ -1,6 +1,7 @@
 """Coordinate owners on a single runner. Only validated files cross workspace boundaries."""
 
 import json
+import re
 import time
 
 from goose.runner.progress import GOOSE, PLAN_STAGES, SECRET, emit
@@ -33,6 +34,21 @@ def configuration():
 
 def owner(path, patterns):
     return "tester" if matches(path, patterns) else "implementer"
+
+
+def repair_target(target, files, failures, patterns):
+    """Never omit the owner of a changed file named in a location diagnostic."""
+    owners = set()
+    for detail in failures.values():
+        for line in detail.splitlines():
+            match = re.match(r"^(?:/repo/)?([^:]+):[0-9]+:[0-9]+:", line)
+            if match and match[1] in files:
+                owners.add(owner(match[1], patterns))
+    if not owners:
+        return target
+    if len(owners) == 1 and len(files) == 1:
+        return next(iter(owners))
+    return target if owners == {target} else "both"
 
 
 class Team:
@@ -125,6 +141,12 @@ class Team:
         if decision["status"] != "ok":
             return decision
         target = decision["target"]
+        if attempt > 1 and packet["failed_checks"]:
+            files, _ = self.integrated()
+            target = repair_target(target, files, packet["failed_checks"], self.config["test_paths"])
+            if target != decision["target"]:
+                emit(stage, "active", f"Routing repair to {target} based on failed check locations")
+                decision = dict(decision, target=target)
         roles = ["tester", "implementer"] if target == "both" else [target]
         for role in roles:
             if time.monotonic() >= self.deadline:

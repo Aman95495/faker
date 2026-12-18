@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from goose.runner.publish import BaseTree, Refusal
-from goose.runner.swarm import Team
+from goose.runner.swarm import Team, repair_target
 from goose.runner.tools import ToolError, Workspace
 
 
@@ -18,6 +18,16 @@ class OwnershipTests(unittest.TestCase):
         self.tree.validate.side_effect = lambda files, settings: BaseTree.validate(self.tree, files, settings)
         self.checks = Mock(tree=self.tree)
         self.team = Team(self.checks, {"edit": ["tests/**/*.py", "faker/**/*.py"]})
+
+    def test_repair_routes_to_owner_of_failed_file(self):
+        paths = ["tests/**/*.py"]
+        files = {"tests/test_proxy.py": "example"}
+        failures = {"lint": "tests/test_proxy.py:167:1: W293 blank line contains whitespace"}
+        self.assertEqual(repair_target("implementer", files, failures, paths), "tester")
+        self.assertEqual(repair_target("implementer", files, {"test": "unknown"}, paths), "implementer")
+        self.assertEqual(repair_target("implementer", {}, failures, paths), "implementer")
+        files["src/app.py"] = "example"
+        self.assertEqual(repair_target("implementer", files, failures, paths), "both")
 
     def test_assignment_cannot_be_guessed_from_prose(self):
         packet = dict(task="Test", evidence={}, handoffs={})
