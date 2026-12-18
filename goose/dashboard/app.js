@@ -2,13 +2,28 @@
 
 // Pure logic first (tested in node without a DOM), then rendering. All run text is set with textContent only.
 const Goose = (() => {
-  const VERBS = { list_files: "List", search: "Search", read_file: "Read", replace_in_file: "Edit", create_file: "Create", delete_file: "Delete", run_tests: "Test" };
-  const TOOL_LINE = /^(list_files|search|read_file|replace_in_file|create_file|delete_file|run_tests) (.*?): (.*)$/s;
-  const STATE_LABEL = { upcoming: "Upcoming", active: "Working", retrying: "Retrying", succeeded: "Passed", failed: "Failed", skipped: "Not run", clarification: "Needs your answer", stopped: "Stopped" };
+  const VERBS = {
+    list_files: "List",
+    search: "Search",
+    read_file: "Read",
+    replace_in_file: "Edit",
+    create_file: "Create",
+    delete_file: "Delete",
+    run_tests: "Test",
+  };
+  const TOOL_LINE =
+    /^(list_files|search|read_file|replace_in_file|create_file|delete_file|run_tests) (.*?): (.*)$/s;
+  const STATE_LABEL = {
+    upcoming: "Upcoming",
+    active: "Working",
+    retrying: "Retrying",
+    succeeded: "Passed",
+    failed: "Failed",
+    skipped: "Not run",
+    clarification: "Needs your answer",
+    stopped: "Stopped",
+  };
   const KIND_LABEL = { model: "Model step", agent: "Agent session", runner: "Runner check" };
-  const ZONE_CAPTION = { plan: ["Plan", "a model reasons, no tools"], build: ["Build", "agent in a sandbox"], prove: ["Prove", "review and checks"], repair: ["Repair loop", "only if review or checks fail"] };
-  const REPAIR = ["repair-1", "change-review-2", "verification-2", "repair-2", "change-review-3", "verification-3"];
-
   function parseTool(message) {
     const match = TOOL_LINE.exec(message || "");
     if (!match) return null;
@@ -20,7 +35,14 @@ const Goose = (() => {
       what = /targeted/.test(result) ? "Targeted tests" : "Focused checks";
       detail = result.replace(/targeted: /, "");
     }
-    return { tool, verb: VERBS[tool], target: what, result: detail, bad, ok: !bad && (tool !== "run_tests" || /PASSED/.test(result)) };
+    return {
+      tool,
+      verb: VERBS[tool],
+      target: what,
+      result: detail,
+      bad,
+      ok: !bad && (tool !== "run_tests" || /PASSED/.test(result)),
+    };
   }
 
   function shortLabel(stage) {
@@ -38,15 +60,29 @@ const Goose = (() => {
     const stages = manifest.stages.map((stage, index) => {
       const list = own.get(stage.id);
       let state = list.at(-1)?.status || "upcoming";
-      if (!list.length && terminal) state = !events.length && index === 0 && data.conclusion !== "success" ? "failed" : "skipped";
+      if (!list.length && terminal)
+        state = !events.length && index === 0 && data.conclusion !== "success" ? "failed" : "skipped";
       if (terminal && (state === "active" || state === "retrying")) state = "stopped";
-      return { ...stage, short: shortLabel(stage), events: list, state, reached: list.length > 0, start: list[0]?.time, end: list.at(-1)?.time };
+      return {
+        ...stage,
+        short: shortLabel(stage),
+        events: list,
+        state,
+        reached: list.length > 0,
+        start: list[0]?.time,
+        end: list.at(-1)?.time,
+      };
     });
     const byId = new Map(stages.map((stage) => [stage.id, stage]));
     const latest = events.length ? byId.get(events.at(-1).stage) : null;
-    const working = [...stages].reverse().find((stage) => stage.state === "active" || stage.state === "retrying");
+    const working = latest && ["active", "retrying"].includes(latest.state) ? latest : null;
+    for (const stage of stages) {
+      if (stage !== working && ["active", "retrying"].includes(stage.state)) stage.state = "stopped";
+    }
     const current = working || latest || null;
-    const tools = stages.filter((stage) => stage.kind === "agent").flatMap((stage) => stage.events.map((event) => parseTool(event.message)).filter(Boolean));
+    const tools = stages
+      .filter((stage) => stage.kind === "agent")
+      .flatMap((stage) => stage.events.map((event) => parseTool(event.message)).filter(Boolean));
     const tests = tools.filter((tool) => tool.tool === "run_tests" && !/refused/.test(tool.result));
     const main = [...manifest.plan, "edit", "change-review", "verification", "publish"];
     return {
@@ -55,68 +91,15 @@ const Goose = (() => {
       current,
       live: !terminal,
       tools,
-      edits: tools.filter((tool) => ["replace_in_file", "create_file", "delete_file"].includes(tool.tool) && !tool.bad).length,
+      edits: tools.filter(
+        (tool) => ["replace_in_file", "create_file", "delete_file"].includes(tool.tool) && !tool.bad,
+      ).length,
       tests,
       passed: main.filter((id) => byId.get(id)?.state === "succeeded").length,
       total: main.length,
       attempts: ["edit", "repair-1", "repair-2"].filter((id) => byId.get(id)?.reached).length,
       question: stages.find((stage) => stage.state === "clarification") || null,
     };
-  }
-
-  // Track units: main line left to right; the repair branch runs on a second lane and rejoins at publish.
-  function layout(manifest, width) {
-    const main = [...manifest.plan, "edit", "change-review", "verification"];
-    const zoneOf = new Map(manifest.stages.map((stage) => [stage.id, stage.zone]));
-    const vertical = width < 720;
-    // A vertical map stacks zone captions between stations, so zone changes need a larger gap there.
-    const gap = vertical ? 1 : 0.6;
-    const units = new Map();
-    let t = 0;
-    main.forEach((id, index) => {
-      if (index && zoneOf.get(id) !== zoneOf.get(main[index - 1])) t += gap;
-      units.set(id, { t, lane: 0 });
-      t += 1;
-    });
-    const branch = t + (vertical ? 0.8 : 0);
-    REPAIR.forEach((id, index) => units.set(id, { t: branch + index, lane: 1 }));
-    units.set("publish", { t: branch + REPAIR.length + 0.4, lane: 0 });
-    const total = branch + REPAIR.length + 0.4;
-    const points = new Map();
-    let unit;
-    let size;
-    if (vertical) {
-      unit = 50;
-      size = { w: width, h: 64 + total * unit + 40 };
-      for (const [id, { t: at, lane }] of units) points.set(id, { x: lane ? 84 : 28, y: 64 + at * unit, side: "right" });
-    } else {
-      unit = (width - 120) / total;
-      size = { w: width, h: 262 };
-      let flip = false;
-      for (const [id, { t: at, lane }] of units) {
-        flip = lane ? flip : !flip;
-        points.set(id, { x: 60 + at * unit, y: lane ? 196 : 104, side: lane ? "down" : flip ? "up" : "down" });
-      }
-    }
-    const order = [...main, "publish"];
-    const segments = [];
-    order.slice(1).forEach((id, index) => segments.push({ from: order[index], to: id, zone: id === "publish" ? "ship" : zoneOf.get(id) }));
-    const loop = ["verification", ...REPAIR, "publish"];
-    loop.slice(1).forEach((id, index) => segments.push({ from: loop[index], to: id, zone: "repair" }));
-    // Captions sit over the start of each zone and are as wide as the zone, so neighbours never overlap.
-    const captions = [];
-    const zones = ["plan", "build", "prove", "repair"];
-    const starts = zones.map((zone) => manifest.stages.find((stage) => stage.zone === zone && points.has(stage.id)));
-    zones.forEach((zone, index) => {
-      const first = starts[index];
-      if (!first) return;
-      const point = points.get(first.id);
-      if (vertical) return captions.push({ zone, x: point.x + 20, y: point.y - 50, width: width - point.x - 36 });
-      const next = zone === "repair" ? points.get("publish") : starts.slice(index + 1).map((stage) => stage && points.get(stage.id)).find(Boolean);
-      const end = next ? next.x - (zone === "prove" ? 0 : 30) : width - 20;
-      captions.push({ zone, x: point.x - 12, y: zone === "repair" ? point.y - 56 : 8, width: Math.max(48, end - point.x) });
-    });
-    return { points, segments, captions, size, vertical, unit };
   }
 
   function clock(ms) {
@@ -128,152 +111,361 @@ const Goose = (() => {
   }
 
   function json(text) {
-    try { return JSON.parse(text); } catch { return null; }
+    try {
+      return JSON.parse(text);
+    } catch {
+      return null;
+    }
   }
 
-  return { parseTool, derive, layout, clock, json, STATE_LABEL, KIND_LABEL, ZONE_CAPTION };
+  function messages(events) {
+    const result = [];
+    for (const event of events) {
+      for (const detail of event.details || []) {
+        if (detail.title !== "Team message") continue;
+        const entry = json(detail.text);
+        if (
+          !entry ||
+          !roles.includes(entry.sender) ||
+          ![...roles, "team"].includes(entry.recipient) ||
+          !Array.isArray(entry.points) ||
+          !Array.isArray(entry.paths)
+        )
+          continue;
+        result.push({ ...entry, time: event.time, stage: event.stage });
+      }
+    }
+    return result;
+  }
+
+  const roles = ["orchestrator", "researcher", "architect", "tester", "implementer", "reviewer"];
+  const kinds = {
+    discussion_r: "Inline comment",
+    issuecomment: "PR comment",
+    pullrequestreview: "Review summary",
+  };
+  const anchor = (kind, root) => kind + (kind === "discussion_r" ? "" : "-") + root;
+  function feedback(events) {
+    const threads = new Map();
+    for (const e of events)
+      for (const d of e.details || []) {
+        if (d.title === "Reply") {
+          const hit = /#(discussion_r|issuecomment|pullrequestreview)-?(\d+)$/.exec(e.message);
+          if (!hit) continue;
+          const id = anchor(hit[1], hit[2]);
+          threads.set(id, { kind: hit[1], ...threads.get(id), id, reply: d.text });
+        }
+        if (d.title !== "Feedback" && d.title !== "Triage") continue;
+        const info = json(d.text);
+        if (!info || !Object.hasOwn(kinds, info.kind) || !Number.isSafeInteger(info.root)) continue;
+        const id = anchor(info.kind, info.root);
+        threads.set(id, { ...threads.get(id), ...info, id });
+      }
+    return [...threads.values()];
+  }
+
+  function team(manifest, data, model) {
+    const log = messages(data.events);
+    let active = null;
+    const tools = [];
+    const owners = new Map();
+    for (const e of data.events) {
+      const sent = messages([e])[0];
+      if (sent) {
+        owners.set(e.stage, sent.sender);
+        if (sent.sender === "orchestrator" && ["tester", "implementer"].includes(sent.recipient))
+          owners.set(e.stage, sent.recipient);
+      }
+      const tool = parseTool(e.message);
+      if (tool) tools.push({ ...tool, time: e.time, role: owners.get(e.stage) });
+    }
+    const stage = model.current;
+    if (model.live && ["active", "retrying"].includes(stage?.state)) {
+      active =
+        manifest.roles?.[stage.id] ||
+        (stage.id.startsWith("change-review")
+          ? "reviewer"
+          : stage.kind === "agent"
+            ? owners.get(stage.id) || "orchestrator"
+            : null);
+    }
+    const swarm =
+      data.mode === "swarm" ||
+      log.length > 0 ||
+      data.events.some((e) => e.details?.some((d) => d.title === "Execution mode" && d.text === "swarm"));
+    return { log, active, tools, swarm };
+  }
+  return { messages, parseTool, derive, clock, json, STATE_LABEL, KIND_LABEL, roles, kinds, feedback, team };
 })();
 
 function start() {
   const G = Goose;
   const $ = (id) => document.getElementById(id);
   const manifest = JSON.parse($("manifest").textContent);
-  const linkPattern = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:actions\/runs\/\d+(?:\/job\/\d+)?|pull\/\d+)$/;
-  const svgNS = "http://www.w3.org/2000/svg";
-  let data = { status: "queued", events: [], jobs: [] };
-  let model = G.derive(manifest, data);
-  let pinned = null;
-  let last = "";
-  let shape = null;
-  let printed = "";
-  const stationEls = new Map();
-
+  const main = $("workspace");
+  const cap = (name) => name[0].toUpperCase() + name.slice(1);
+  const at = (time) => new Date(time).toLocaleTimeString([], { hour12: false });
+  let data, model, team, threads, view, role, thread, pinned, last, repoURL;
+  let panel = "Handoffs";
+  let expanded = false;
+  const symbols = [
+    ["♫", "✦", "♪"],
+    ["?", "✧", "⌕"],
+    ["▧", "◇", "▤"],
+    ["○", "◌", "◯"],
+    ["{}", "</>", ";"],
+    ["✓", "✓", "✦"],
+    ["{ }", "</>", "✦"],
+    ["✓", "★", "✓"],
+    ["✦", "!", "✧"],
+  ];
+  const reduced = () =>
+    document.body.classList.contains("paused") || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function react(node, click) {
+    if (!node || reduced()) return;
+    const sprite = node.querySelector(".bird");
+    if (!sprite) return;
+    const i = Number(sprite.dataset.index);
+    const poses = [
+      ["rotate(-9deg)", "rotate(8deg)"],
+      ["scale(1.17) rotate(7deg)", "rotate(-6deg)"],
+      ["rotateY(-26deg) rotateZ(-5deg)", "rotateY(18deg)"],
+      ["rotate(11deg)", "rotate(-9deg)"],
+      ["translateY(3%) rotate(-6deg)", "translateY(-5%) rotate(4deg)"],
+      ["rotate(-8deg)", "rotate(5deg)"],
+      ["rotateY(-18deg)", "rotateY(12deg)"],
+      ["rotate(8deg)", "rotate(-7deg)"],
+      ["rotate(-12deg)", "rotate(4deg)"],
+    ];
+    sprite
+      .getAnimations()
+      .filter((a) => a.id === "gesture")
+      .forEach((a) => a.cancel());
+    if (!Mascots.gesture(node, click))
+      sprite.animate(
+        [
+          { transform: "none" },
+          { transform: "perspective(450px) translateY(" + (click ? "-13%" : "-6%") + ") " + poses[i][0] },
+          { transform: "perspective(450px) " + poses[i][1] },
+          { transform: "none" },
+        ],
+        { id: "gesture", duration: click ? 640 : 490, easing: "ease-in-out" },
+      );
+    const rect = sprite.getBoundingClientRect();
+    const n = click ? 6 : 3;
+    for (let j = 0; j < n; j++) {
+      const token = el("span", "spark spark" + i, symbols[i][j % 3]);
+      token.setAttribute("aria-hidden", "true");
+      document.body.append(token);
+      const side = j % 2 ? 1 : -1;
+      const x = rect.left + rect.width * (0.5 + side * 0.24),
+        y = rect.top + rect.height * 0.38;
+      const dx = side * (rect.width * 0.23 + 12 * (j % 3)),
+        dy = -rect.height * 0.3 - 14 * (j % 3);
+      const pose = (t) => {
+        const rise = i === 3 ? dy * t * 1.6 : dy * t;
+        const unfold = i === 2 ? `rotateY(${(1 - t) * 85}deg) scaleX(${0.15 + t})` : "";
+        return `translate3d(${x + dx * t}px,${y + rise}px,0) rotate(${side * 20 * t}deg) scale(${0.5 + t}) ${unfold}`;
+      };
+      token
+        .animate(
+          [
+            { transform: pose(0), opacity: 0 },
+            { transform: pose(0.4), opacity: 1 },
+            { transform: pose(1), opacity: 0 },
+          ],
+          { duration: click ? 820 : 610, delay: j * 42, easing: "ease-out" },
+        )
+        .finished.then(
+          () => token.remove(),
+          () => token.remove(),
+        );
+    }
+  }
   function el(tag, cls, text) {
     const node = document.createElement(tag);
     if (cls) node.className = cls;
-    if (text !== undefined) node.textContent = text;
+    if (text != null) node.textContent = String(text);
     return node;
   }
-
+  function box(cls, ...children) {
+    const node = el("div", cls);
+    node.append(...children);
+    return node;
+  }
+  const label = (text) => el("h2", "", text);
+  const note = (text) => el("p", "muted", text);
+  function bird(index) {
+    const node = el("span", "bird b" + index);
+    node.dataset.index = index;
+    node.setAttribute("aria-hidden", "true");
+    return node;
+  }
+  function button(id, cls, text, action, pressed) {
+    const b = el("button", cls, text);
+    b.id = id;
+    if (pressed != null) b.setAttribute("aria-pressed", pressed);
+    b.onpointerenter = (e) => {
+      if (e.pointerType === "mouse" && !b.disabled) react(b, false);
+    };
+    b.onfocus = () => {
+      if (b.matches(":focus-visible")) react(b, false);
+    };
+    b.onclick = () => {
+      const mascot = !!b.querySelector(".bird");
+      action();
+      render(true);
+      if (mascot || id.startsWith("stage-") || id.startsWith("item-")) {
+        react((mascot && $(id)) || $("hero") || $("outcomeBird"), true);
+        if (!reduced())
+          main.querySelector(".stageDetail,.inspector,.conversation")?.animate(
+            [
+              { opacity: 0.3, transform: "translateX(14px)" },
+              { opacity: 1, transform: "none" },
+            ],
+            { duration: 300, easing: "ease-out" },
+          );
+      }
+    };
+    return b;
+  }
   function link(parent, title, url) {
-    if (typeof url !== "string" || !linkPattern.test(url)) return;
-    const anchor = el("a", "", title);
-    anchor.href = url;
-    anchor.target = "_blank";
-    anchor.rel = "noopener noreferrer";
-    parent.append(anchor);
+    if (
+      !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(actions\/runs\/\d+(\/job\/\d+)?|pull\/\d+(#[\w-]+)?|commit\/[a-f0-9]{40})$/.test(
+        url,
+      )
+    )
+      return;
+    const a = el("a", "", title + " ↗");
+    a.href = url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    parent.append(a);
   }
-
-  function selected() {
-    return model.byId.get(pinned) || model.current || model.stages[0];
+  function icon(state) {
+    const node = el(
+      "span",
+      "dot " + state,
+      { succeeded: "✓", failed: "!", stopped: "–", clarification: "?" }[state] || "",
+    );
+    node.setAttribute("aria-label", G.STATE_LABEL[state] || "Recorded");
+    return node;
   }
-
-  function drawMap() {
-    const map = $("map");
-    const width = map.clientWidth || 1200;
-    shape = G.layout(manifest, width);
-    map.style.height = shape.size.h + "px";
-    const svg = $("track");
-    svg.replaceChildren();
-    for (const segment of shape.segments) {
-      const a = shape.points.get(segment.from);
-      const b = shape.points.get(segment.to);
-      const path = document.createElementNS(svgNS, "path");
-      const bend = shape.vertical ? `C${a.x} ${(a.y + b.y) / 2} ${b.x} ${(a.y + b.y) / 2} ${b.x} ${b.y}` : `C${(a.x + b.x) / 2} ${a.y} ${(a.x + b.x) / 2} ${b.y} ${b.x} ${b.y}`;
-      path.setAttribute("d", a.x === b.x || a.y === b.y ? `M${a.x} ${a.y}L${b.x} ${b.y}` : `M${a.x} ${a.y}${bend}`);
-      path.setAttribute("class", "seg");
-      path.style.stroke = `var(--${segment.zone})`;
-      path.dataset.from = segment.from;
-      path.dataset.to = segment.to;
-      svg.append(path);
+  function activity(events) {
+    const feed = box("feed");
+    for (const e of [...events].reverse()) {
+      const tool = G.parseTool(e.message);
+      const item = el("details", "event");
+      const head = el("summary");
+      const past = !model.live || e !== data.events.at(-1);
+      const status = past && ["active", "retrying"].includes(e.status) ? "recorded" : e.status;
+      head.append(
+        el("time", "", at(e.time)),
+        el(
+          "span",
+          "",
+          tool ? tool.verb + " " + tool.target : (model.byId.get(e.stage)?.short || "") + " · " + e.message,
+        ),
+        icon(tool ? (tool.bad ? "failed" : "succeeded") : status),
+      );
+      item.append(
+        head,
+        el(
+          "pre",
+          "",
+          tool
+            ? tool.result
+            : (e.details || []).map((d) => d.title + "\n" + d.text).join("\n\n") || G.STATE_LABEL[e.status],
+        ),
+      );
+      feed.append(item);
     }
-    const token = document.createElementNS(svgNS, "g");
-    token.setAttribute("class", "token");
-    token.id = "token";
-    const ring = document.createElementNS(svgNS, "circle");
-    ring.setAttribute("r", "15");
-    const core = document.createElementNS(svgNS, "circle");
-    core.setAttribute("r", "6");
-    core.setAttribute("class", "core");
-    token.append(ring, core);
-    svg.append(token);
-    for (const node of map.querySelectorAll(".station,.zone")) node.remove();
-    stationEls.clear();
-    for (const caption of shape.captions) {
-      const [title, note] = G.ZONE_CAPTION[caption.zone];
-      const tag = el("div", "zone", title);
-      if (caption.width >= 150) tag.append(el("span", "", note));
-      tag.style.width = caption.width + "px";
-      tag.style.color = `var(--${caption.zone})`;
-      tag.style.left = caption.x + "px";
-      tag.style.top = caption.y + "px";
-      map.append(tag);
-    }
-    for (const stage of model.stages) {
-      const point = shape.points.get(stage.id);
-      if (!point) continue;
-      const button = el("button", "station" + (point.side === "up" ? " up" : ""));
-      button.type = "button";
-      button.dataset.stage = stage.id;
-      button.style.setProperty("--z", `var(--${stage.zone})`);
-      button.style.left = point.x + "px";
-      if (!shape.vertical) button.style.width = Math.max(64, Math.min(126, (point.side === "down" && stage.zone === "repair" ? 1 : 2) * shape.unit - 8)) + "px";
-      if (!shape.vertical) button.style.marginLeft = `-${parseFloat(button.style.width) / 2}px`;
-      button.style.top = point.side === "up" ? point.y + 11 + "px" : point.y - 11 + "px";
-      if (point.side === "up") button.style.transform = "translateY(-100%)";
-      const label = el("span", "label");
-      label.append(el("span", "name", stage.short), el("span", "state", ""));
-      button.append(el("span", "dot"), label);
-      button.addEventListener("click", () => { pinned = pinned === stage.id ? null : stage.id; render(true); });
-      map.append(button);
-      stationEls.set(stage.id, button);
-    }
-    paintMap();
+    if (!events.length) feed.append(note("Waiting for the first event."));
+    return feed;
   }
-
-  function paintMap() {
-    if (!shape) return;
-    const current = model.current;
-    const chosen = selected();
-    for (const stage of model.stages) {
-      const button = stationEls.get(stage.id);
-      if (!button) continue;
-      button.dataset.state = stage.state;
-      button.querySelector(".state").textContent = G.STATE_LABEL[stage.state];
-      button.setAttribute("aria-pressed", String(stage === chosen));
-      button.setAttribute("aria-label", `${stage.label}: ${G.STATE_LABEL[stage.state]}`);
+  function execution() {
+    const rail = box("rail", label("Run progress"));
+    const chosen = model.byId.get(pinned) || model.current || model.stages[0];
+    const stages = model.stages.filter((s) => s.zone !== "repair" || s.reached);
+    for (const s of stages) {
+      const b = button(
+        "stage-" + s.id,
+        "station " + s.state,
+        "",
+        () => {
+          pinned = pinned === s.id ? null : s.id;
+          expanded = false;
+        },
+        chosen === s,
+      );
+      b.disabled = !s.reached;
+      b.append(
+        icon(s.state),
+        el("span", "", s.short),
+        el("small", "", s.reached && s.end > s.start ? G.clock(s.end - s.start) : ""),
+      );
+      b.title = G.STATE_LABEL[s.state] + " · " + s.about;
+      rail.append(b);
     }
-    for (const path of $("track").querySelectorAll("path")) {
-      const from = model.byId.get(path.dataset.from);
-      const to = model.byId.get(path.dataset.to);
-      const done = from?.reached && to?.reached;
-      const live = model.live && from?.reached && to === current && current.state !== "succeeded";
-      path.setAttribute("class", "seg" + (live ? " live" : done ? "" : " todo"));
+    if (pinned)
+      rail.append(
+        button("follow", "sub", "Follow latest", () => {
+          pinned = null;
+          expanded = false;
+        }),
+      );
+    const working = ["active", "retrying"].includes(chosen.state);
+    const subject =
+      chosen.kind === "agent"
+        ? 6
+        : chosen.id.startsWith("verification")
+          ? 3
+          : chosen.id === "publish" || chosen.state === "succeeded"
+            ? 7
+            : 8;
+    const detail = box("stageDetail");
+    details(chosen, detail);
+    const hero = button(
+      "hero",
+      "hero " + (working ? "working" : ""),
+      "",
+      () => {
+        pinned = chosen.id;
+        expanded = !expanded;
+      },
+      expanded,
+    );
+    hero.setAttribute("aria-label", (expanded ? "Hide" : "Show") + " stage details for " + chosen.label);
+    hero.disabled = !chosen.reached;
+    hero.append(bird(subject));
+    if (expanded) {
+      detail.prepend(label("Stage details"), note(chosen.about));
+      const first = detail.querySelector("details");
+      if (first) first.open = true;
+      detail.append(activity(chosen.events));
     }
-    const token = $("token");
-    const point = current && shape.points.get(current.id);
-    token.style.display = point ? "" : "none";
-    if (point) token.style.transform = `translate(${point.x}px, ${point.y}px)`;
+    const middle = box(
+      "center grid",
+      hero,
+      el("div", "eyebrow " + chosen.state, G.STATE_LABEL[chosen.state]),
+      label(chosen.label),
+      note(chosen.events.at(-1)?.message || chosen.about),
+      detail,
+    );
+    const stream = box(
+      "stream",
+      label(pinned ? chosen.short + " activity" : "Live activity"),
+      activity(pinned ? chosen.events : data.events),
+    );
+    main.append(rail, middle, stream);
   }
-
-  function feedRow(time, verb, what, result, tone, kind) {
-    const row = el("li", tone || "");
-    row.append(el("span", "t", time));
-    if (verb) {
-      row.append(el("span", "verb v-" + kind, verb));
-      const target = el("span", "what");
-      target.append(el("code", "", what || ""));
-      row.append(target, el("span", "res", result));
-    } else {
-      row.className = "note";
-      row.append(el("span", "", what));
-    }
-    return row;
-  }
-
   function details(stage, box) {
     const merged = new Map();
-    for (const event of stage.events) for (const detail of event.details || []) merged.set(detail.title, detail.text);
+    for (const event of stage.events)
+      for (const detail of event.details || []) {
+        const title = detail.title === "Reply" ? event.message : detail.title;
+        merged.set(title, detail.text);
+      }
     const response = G.json(merged.get("Validated model response") || "");
     if (response && Array.isArray(response.points)) {
       box.append(el("h3", "", `Answer: ${String(response.status || "").replace("_", " ")}`));
@@ -296,7 +488,10 @@ function start() {
       const list = el("ul", "checks");
       for (const [path, info] of Object.entries(edits)) {
         const row = el("li");
-        row.append(el("code", "", path), el("span", "", `${info.operation}: ${info["previous lines"]} to ${info["proposed lines"]} lines`));
+        row.append(
+          el("code", "", path),
+          el("span", "", `${info?.operation}: ${info?.["previous lines"]} to ${info?.["proposed lines"]} lines`),
+        );
         list.append(row);
       }
       box.append(el("h3", "", "Files in the candidate"), list);
@@ -307,7 +502,10 @@ function start() {
       const list = el("ul", "checks");
       for (const [name, verdict] of Object.entries(checks)) {
         const row = el("li");
-        row.append(el("span", "", name), el("span", verdict === "passed" ? "pass" : "fail", verdict === "passed" ? "Passed" : "Failed"));
+        row.append(
+          el("span", "", name),
+          el("span", verdict === "passed" ? "pass" : "fail", verdict === "passed" ? "Passed" : "Failed"),
+        );
         list.append(row);
       }
       box.append(el("h3", "", "Checks the runner ran"), list);
@@ -327,139 +525,418 @@ function start() {
     }
   }
 
-  function inspect() {
-    const stage = selected();
-    const box = $("inspector");
-    const print = JSON.stringify([stage.id, stage.state, stage.events.length, pinned, model.live]);
-    if (print === printed) return;
-    printed = print;
-    const open = new Set([...box.querySelectorAll("details[open] summary")].map((node) => node.textContent));
-    box.replaceChildren();
-    const head = el("div", "ihead");
-    const title = el("div");
-    title.append(el("h2", "", stage.label));
-    const chips = el("div", "chips");
-    chips.append(el("span", `chip k-${stage.kind}`, G.KIND_LABEL[stage.kind]), el("span", `chip s-${stage.state}`, G.STATE_LABEL[stage.state]));
-    if (stage.start && stage.end) chips.append(el("span", "chip", G.clock(stage.end - stage.start)));
-    title.append(chips);
-    head.append(title);
-    if (pinned) {
-      const follow = el("button", "follow", model.live ? "Follow live" : "Show latest");
-      follow.type = "button";
-      follow.addEventListener("click", () => { pinned = null; render(true); });
-      head.append(follow);
+  function swarm() {
+    const selected = role || team.active || team.log.at(-1)?.sender || "orchestrator";
+    const canvas = box("canvas grid");
+    const map = box("map");
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 900 600");
+    svg.setAttribute("preserveAspectRatio", "none");
+    svg.setAttribute("aria-hidden", "true");
+    const positions = [
+      [450, 100],
+      [150, 300],
+      [450, 300],
+      [750, 300],
+      [300, 500],
+      [600, 500],
+    ];
+    const lastDelivery = team.log.filter((m) => G.roles.includes(m.recipient)).at(-1);
+    function path(d, pulse) {
+      const p = document.createElementNS(ns, "path");
+      p.setAttribute("d", d);
+      if (pulse) p.setAttribute("class", "pulse");
+      svg.append(p);
     }
-    box.append(head, el("p", "about", stage.about));
-    if (!stage.events.length) {
-      box.append(el("p", "empty", stage.state === "skipped" ? "This station was not needed in this run." : "Nothing has happened here yet."));
-      return;
+    for (const [a, b] of [
+      [0, 1],
+      [0, 2],
+      [0, 3],
+      [1, 4],
+      [2, 4],
+      [2, 5],
+      [3, 5],
+    ]) {
+      const [x, y] = positions[a],
+        [u, v] = positions[b];
+      const d = "M" + x + " " + y + " V" + (y + 100) + " H" + u + " V" + v;
+      path(d, false);
     }
-    const start = stage.events[0].time;
-    const feed = el("ol", "feed");
-    let tools = 0;
-    for (const event of stage.events) {
-      const time = G.clock(event.time - start);
-      const tool = stage.kind === "agent" ? G.parseTool(event.message) : null;
-      if (tool) {
-        tools += 1;
-        feed.append(feedRow(time, tool.verb, tool.target, tool.result, tool.bad ? "bad" : tool.ok ? "ok" : "", tool.verb.toLowerCase()));
-      } else if (event.message && !/^Attempt \d+$/.test(event.message)) {
-        feed.append(feedRow(time, "", `${G.STATE_LABEL[event.status] || event.status}: ${event.message}`, "", "", ""));
+    for (const [x, y] of positions.slice(1)) {
+      const arrow = document.createElementNS(ns, "polygon");
+      arrow.setAttribute("points", `${x - 6},${y - 95} ${x + 6},${y - 95} ${x},${y - 85}`);
+      arrow.setAttribute("fill", "#aaa4bf");
+      svg.append(arrow);
+    }
+    if (team.active) {
+      const origin = lastDelivery?.recipient === team.active ? lastDelivery.sender : "orchestrator";
+      const [x, y] = positions[Math.max(0, G.roles.indexOf(origin))];
+      const [u, v] = positions[G.roles.indexOf(team.active)];
+      if (origin !== team.active) {
+        const middle = y === 100 && v === 500 ? "V200 H450 V400" : "V" + (y + v) / 2;
+        path(`M${x} ${y} ${middle} H${u} V${v}`, true);
       }
     }
-    if (stage.kind === "agent") {
-      const own = stage.events.map((event) => G.parseTool(event.message)).filter(Boolean);
-      const tally = el("p", "tally");
-      const add = (count, label) => { const item = el("span"); item.append(el("b", "", String(count)), document.createTextNode(" " + label)); tally.append(item); };
-      add(tools, "tool actions");
-      add(own.filter((tool) => ["Edit", "Create", "Delete"].includes(tool.verb) && !tool.bad).length, "edits");
-      add(own.filter((tool) => tool.tool === "run_tests" && /PASSED/.test(tool.result) && !tool.bad).length, "test runs passed");
-      add(own.filter((tool) => tool.tool === "run_tests" && tool.bad && !/refused/.test(tool.result)).length, "failed");
-      add(own.filter((tool) => /refused/.test(tool.result)).length, "refused");
-      box.append(el("h3", "", "What the agent did"), tally, feed);
-    } else {
-      box.append(el("h3", "", "Timeline"), feed);
+    map.append(svg);
+    G.roles.forEach((name, i) => {
+      const participated = team.log.some((m) => m.sender === name || m.recipient === name);
+      const active = team.active === name;
+      const sent = team.log.some((m) => m.sender === name);
+      const state = active ? model.current.state : sent ? "succeeded" : participated ? "stopped" : "upcoming";
+      const b = button(
+        "role-" + name,
+        "agent r" + i + " " + state,
+        "",
+        () => {
+          role = name;
+          panel = "Handoffs";
+        },
+        name === selected,
+      );
+      b.disabled = !active && !participated;
+      b.append(bird(i), box("agentName", el("strong", "", cap(name)), icon(state)));
+      b.setAttribute(
+        "aria-label",
+        cap(name) + " · " + (active ? G.STATE_LABEL[state] : participated ? "Participated" : "Waiting"),
+      );
+      map.append(b);
+    });
+    canvas.append(
+      box(
+        "canvasHead",
+        el("strong", "", model.current?.label || "Waiting for runner"),
+        el(
+          "span",
+          "muted",
+          team.active ? cap(team.active) + " · " + G.STATE_LABEL[model.current.state] : "No active specialist",
+        ),
+      ),
+      map,
+    );
+    const aside = box(
+      "inspector",
+      box(
+        "row",
+        label(cap(selected)),
+        button("resetRole", "sub", role ? "Follow latest" : "Following", () => {
+          role = null;
+        }),
+      ),
+    );
+    const choices = box("choices");
+    for (const tab of ["Handoffs", "Tools", "Files"]) {
+      choices.append(
+        button(
+          "panel" + tab,
+          "",
+          tab,
+          () => {
+            panel = tab;
+          },
+          panel === tab,
+        ),
+      );
     }
-    details(stage, box);
-    for (const summary of box.querySelectorAll("details summary")) if (open.has(summary.textContent)) summary.parentElement.open = true;
+    aside.append(choices);
+    const log = team.log.filter((m) => [m.sender, m.recipient].includes(selected));
+    const tools = team.tools.filter((t) => t.role === selected);
+    const content = box("history");
+    if (panel === "Handoffs")
+      for (const m of [...log].reverse()) {
+        content.append(
+          box(
+            "post",
+            box("row", el("strong", "", cap(m.sender) + " → " + cap(m.recipient)), el("time", "", at(m.time))),
+            ...m.points.map((p) => el("p", "", p)),
+          ),
+        );
+      }
+    if (panel === "Tools")
+      for (const t of [...tools].reverse()) {
+        content.append(
+          box("post", el("strong", t.bad ? "failed" : "", t.verb + " " + t.target), el("pre", "", t.result)),
+        );
+      }
+    if (panel === "Files") {
+      const files = new Set(log.flatMap((m) => m.paths));
+      for (const t of tools) if (t.tool.endsWith("file") && !t.bad) files.add(t.target);
+      for (const f of files) content.append(el("code", "post", f));
+    }
+    aside.append(content.childElementCount ? content : note("No " + panel.toLowerCase() + " recorded yet."));
+    if (model.current)
+      aside.append(box("post", el("strong", "", model.current.label), note(model.current.events.at(-1)?.message)));
+    main.append(canvas, aside);
   }
 
-  function header() {
-    const lines = String(data.task || "Goose run").split("\n").filter((line) => line.trim());
-    $("task").textContent = (lines[0] || "Goose run").replace(/^[#>*\s-]+/, "");
-    $("task-more").hidden = lines.length < 2;
-    $("task-full").textContent = data.task || "";
-    const pill = $("status");
-    const where = model.current ? model.current.label : "";
-    let text = "Queued on GitHub";
-    let tone = "";
-    if (model.live && model.current) [text, tone] = [`Running: ${where}`, "live"];
-    else if (model.live && data.status === "in_progress") [text, tone] = ["Starting the runner", "live"];
-    else if (!model.live && model.question) [text, tone] = ["Waiting for your answer", "ask"];
-    else if (!model.live && data.draft && data.conclusion === "success") [text, tone] = ["Draft ready for review", "good"];
-    else if (!model.live && data.draft) [text, tone] = ["Draft opened with failing checks", "bad"];
-    else if (!model.live && data.conclusion === "success") [text, tone] = ["Finished without a draft", ""];
-    else if (!model.live) [text, tone] = [where ? `Stopped at ${where}` : "Stopped", "bad"];
-    pill.textContent = text;
-    pill.dataset.tone = tone;
-    $("links").replaceChildren();
-    link($("links"), "GitHub run", data.run_url);
-    link($("links"), "Draft pull request", data.draft);
-    $("f-stations").textContent = `${model.passed} of ${model.total}`;
-    const actions = $("f-actions");
-    actions.textContent = String(model.tools.length);
-    actions.append(el("small", "", model.tools.length ? `${model.edits} edits, ${model.tests.length} test runs` : "no session yet"));
-    $("f-attempts").textContent = `${model.attempts} of 3`;
-    $("notice").textContent = data.notice || "";
-    $("jobs").replaceChildren();
-    for (const job of data.jobs || []) link($("jobs"), `${job.name}: ${job.conclusion || job.status}`, job.url);
-    if (!(data.jobs || []).length) $("jobs").append(el("span", "empty", "Not started yet."));
-    const question = model.question;
-    $("question").hidden = !question;
-    if (question) {
-      $("question-text").textContent = question.events.at(-1)?.message || "";
-      const run = /actions\/runs\/(\d+)/.exec(data.run_url || "");
-      $("question-command").textContent = `bash goose/run.sh --resume ${run ? run[1] : "RUN_ID"} "your answer"`;
+  function reviews() {
+    const selected = threads.find((t) => t.id === thread) || threads[0];
+    const side = box("rail", label("Feedback · " + threads.length));
+    const center = box("conversation");
+    const right = box("inspector", label("Round outcome"));
+    const decisions = { revise: "Edit requested", ok: "Question", needs_clarification: "Clarification" };
+    for (const t of threads) {
+      const b = button(
+        "item-" + t.id,
+        "item",
+        "",
+        () => {
+          thread = t.id;
+        },
+        selected === t,
+      );
+      b.append(
+        box(
+          "row",
+          el("strong", "", G.kinds[t.kind]),
+          el("small", t.reply ? "succeeded" : "", t.reply ? "Replied" : decisions[t.decision] || "Read"),
+        ),
+        el("small", "muted", [t.author, t.path].filter(Boolean).join(" · ")),
+        el("p", "", t.body || "View on GitHub"),
+      );
+      side.append(b);
     }
-    tick();
+    if (!selected)
+      center.append(
+        bird(8),
+        label(model.live ? "Reading feedback" : "No feedback details"),
+        note(model.current?.events.at(-1)?.message || "Check the run on GitHub for details."),
+      );
+    else {
+      const t = selected;
+      const source = box(
+        "row",
+        el("code", "", t.path ? t.path + (t.line ? " · L" + t.line : "") : G.kinds[t.kind]),
+      );
+      link(source, "Original thread", repoURL + "/pull/" + data.review + "#" + t.id);
+      center.append(
+        source,
+        box(
+          "post",
+          el("strong", "", t.author || "Reviewer"),
+          el("p", "", t.body || "This run has no comment preview."),
+        ),
+      );
+      if (data.change && t.decision === "revise") {
+        for (const file of data.change.files) {
+          const fold = el("details", "patch");
+          fold.open = file.path === t.path || data.change.files.length === 1;
+          fold.append(el("summary", "", file.path + " · Round diff"));
+          const pre = el("pre");
+          for (const line of (file.patch || "Preview unavailable").split("\n"))
+            pre.append(
+              el("span", line.startsWith("+") ? "plus" : line.startsWith("-") ? "minus" : "", line + "\n"),
+            );
+          fold.append(pre);
+          center.append(fold);
+        }
+      }
+      center.append(
+        box(
+          "post",
+          box(
+            "row",
+            bird(0),
+            el("strong", "", "Goose"),
+            el("small", t.reply ? "succeeded" : "", t.reply ? "Replied" : "No reply yet"),
+          ),
+          el("p", "", t.reply || decisions[t.decision] || "Assessing this comment"),
+        ),
+      );
+    }
+    const replies = threads.filter((t) => t.reply).length;
+    const confirmed = data.change || data.events.some((e) => e.message === "Verified review commit");
+    const check = model.stages.filter((s) => s.id.startsWith("verification") && s.reached).at(-1);
+    const ok = !model.live && data.conclusion === "success" && replies > 0;
+    const overview = button("outcomeBird", "outcomeBird", "", () => {
+      view = "stages";
+    });
+    overview.setAttribute("aria-label", "Open run stages");
+    overview.append(bird(ok ? 7 : 8));
+    right.append(overview);
+    for (const [state, text] of [
+      [
+        threads.length ? "succeeded" : "upcoming",
+        threads.length + (threads.length === 1 ? " feedback item" : " feedback items"),
+      ],
+      [check?.state || "skipped", check ? "Checks · " + G.STATE_LABEL[check.state] : "Checks not run"],
+      [confirmed ? "succeeded" : "upcoming", confirmed ? "Commit verified" : "No verified commit reported"],
+      [
+        replies && replies === threads.length ? "succeeded" : "upcoming",
+        replies + (replies === 1 ? " reply posted" : " replies posted"),
+      ],
+    ])
+      right.append(box("outcome", icon(state), el("span", "", text)));
+    if (data.change) link(right, "View commit", repoURL + "/commit/" + data.change.sha);
+    right.append(
+      note(
+        model.live
+          ? model.current?.events.at(-1)?.message || "Queued"
+          : "Thread resolution and merging stay with the reviewer.",
+      ),
+      button("track", "sub", "Inspect run stages →", () => {
+        view = "stages";
+      }),
+    );
+    if (data.previous?.length) {
+      right.append(el("h3", "", "Previous rounds"));
+      for (const run of data.previous) link(right, "Run #" + run, repoURL + "/actions/runs/" + run);
+    }
+    main.append(side, center, right);
   }
 
   function tick() {
-    const events = data.events || [];
-    const begin = Date.parse(data.started || "") || events[0]?.time;
-    const end = model.live ? Date.now() : events.at(-1)?.time;
-    $("f-elapsed").textContent = begin && end ? G.clock(end - begin) : "0:00";
+    if (!data) return;
+    const start = Date.parse(data.started) || data.events[0]?.time;
+    const end = model.live ? Date.now() : data.events.at(-1)?.time;
+    $("elapsed").textContent = "Elapsed  " + (start && end ? G.clock(end - start) : "—");
   }
 
-  function render(force) {
-    model = G.derive(manifest, data);
-    if (force) printed = "";
-    header();
-    paintMap();
-    inspect();
+  function render(interaction = false) {
+    const activeElement = document.activeElement;
+    const focus = activeElement.id;
+    const focusURL = activeElement.tagName === "A" ? activeElement.href : null;
+    const focusedFold = activeElement.closest("details")?.firstChild.textContent;
+    const railPosition = main.firstElementChild?.scrollLeft || 0;
+    const positions = Array.from(main.children, (n) => n.scrollTop);
+    const opened = new Map(
+      Array.from(main.querySelectorAll("details"), (d) => [d.firstChild.textContent, d.open]),
+    );
+    const previous = main.className;
+    const current = view || (data.review ? "reviews" : team.swarm ? "swarm" : "stages");
+    const tabs = $("tabs");
+    tabs.replaceChildren();
+    for (const [id, title, enabled] of [
+      ["stages", team.swarm ? "Run stages" : "Single Agent", true],
+      ["swarm", "Swarm", team.swarm],
+      ["reviews", "PR Reviews", !!data.review],
+    ]) {
+      const tab = button(
+        "tab-" + id,
+        "",
+        title,
+        () => {
+          view = id;
+        },
+        id === current,
+      );
+      tab.disabled = !enabled;
+      if (!enabled) tab.title = "Unavailable for this run";
+      tabs.append(tab);
+    }
+    const status = model.live
+      ? data.status === "queued"
+        ? "Queued"
+        : "Live"
+      : model.question
+        ? "Needs input"
+        : data.conclusion === "success"
+          ? "Completed"
+          : cap(data.conclusion || "Stopped");
+    $("status").textContent = status;
+    $("status").className = model.live
+      ? "active"
+      : data.conclusion === "success" && !model.question
+        ? "succeeded"
+        : "failed";
+    $("stats").textContent = model.attempts
+      ? `Attempt ${model.attempts} of 3 · ${model.edits} ${model.edits === 1 ? "edit" : "edits"}`
+      : "No editing session";
+    $("title").textContent = data.review ? "Review PR #" + data.review : data.task || "Goose run";
+    $("title").title = data.task;
+    $("repo").textContent = data.repo;
+    $("meta").textContent =
+      "Run #" +
+      data.run +
+      "   /   " +
+      (team.swarm ? "Swarm" : "Single Agent") +
+      "   /   " +
+      (model.current?.label || status);
+    const links = $("links");
+    links.replaceChildren();
+    link(links, "View on GitHub", data.run_url);
+    if (data.review) link(links, "PR #" + data.review, repoURL + "/pull/" + data.review);
+    else if (data.draft) link(links, "Open draft", data.draft);
+    const notice = $("notice");
+    notice.replaceChildren();
+    if (data.notice) notice.append(el("span", "", data.notice));
+    if (model.question) notice.append(el("span", "", model.question.events.at(-1).message));
+    for (const job of data.jobs || [])
+      if (job.conclusion && !["success", "skipped"].includes(job.conclusion)) link(notice, job.name, job.url);
+    main.className = current;
+    main.replaceChildren();
+    ({ stages: execution, swarm, reviews })[current]();
+    Mascots.mount();
+    if (previous === current && !interaction) {
+      for (const d of main.querySelectorAll("details"))
+        if (opened.has(d.firstChild.textContent)) d.open = opened.get(d.firstChild.textContent);
+      Array.from(main.children).forEach((n, i) => {
+        n.scrollTop = positions[i] || 0;
+      });
+      main.firstElementChild.scrollLeft = railPosition;
+      if (focusedFold)
+        Array.from(main.querySelectorAll("summary"))
+          .find((n) => n.textContent === focusedFold)
+          ?.focus({ preventScroll: true });
+    }
+    if (main.firstElementChild && previous === current && interaction) {
+      main.firstElementChild.scrollTop = positions[0] || 0;
+      main.firstElementChild.scrollLeft = railPosition;
+    }
+    if (focus) $(focus)?.focus({ preventScroll: true });
+    if (focusURL)
+      Array.from(document.links)
+        .find((a) => a.href === focusURL)
+        ?.focus({ preventScroll: true });
+    if (current === "stages" && !pinned && model.current && !main.firstElementChild.matches(":focus-within")) {
+      const target = $("stage-" + model.current.id),
+        rail = main.firstElementChild;
+      if (target) rail.scrollTop = target.offsetTop - rail.offsetTop - rail.clientHeight / 2;
+    }
+    tick();
   }
-
+  $("motion").onclick = () => {
+    const paused = document.body.classList.toggle("paused");
+    if (paused)
+      document
+        .getAnimations()
+        .filter((a) => a.id === "gesture" || a.effect?.target?.classList.contains("spark"))
+        .forEach((a) => a.cancel());
+    Mascots.resume();
+    $("motion").setAttribute("aria-pressed", paused);
+    $("motion").textContent = paused ? "Resume motion" : "Pause motion";
+  };
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && data) {
+      pinned = role = thread = view = null;
+      expanded = false;
+      render(true);
+    }
+  });
   async function poll() {
     try {
-      const response = await fetch("events", { cache: "no-store" });
-      if (!response.ok) throw new Error("unavailable");
-      const text = await response.text();
-      if (text !== last) {
-        last = text;
-        data = JSON.parse(text);
-        render(false);
+      const res = await fetch("events", { cache: "no-store", signal: AbortSignal.timeout(12000) });
+      if (!res.ok) throw Error();
+      const raw = await res.text();
+      if (raw !== last) {
+        data = JSON.parse(raw);
+        repoURL = "https://github.com/" + data.repo;
+        model = G.derive(manifest, data);
+        team = G.team(manifest, data, model);
+        threads = G.feedback(data.events);
+        document.body.classList.remove("offline");
+        render();
+        last = raw;
       }
     } catch {
-      $("notice").textContent = "The local viewer is not responding. The last progress is still shown.";
+      last = null;
+      $("notice").textContent = "Viewer disconnected. Showing the last available snapshot.";
+      $("status").textContent = "Offline";
+      document.body.classList.add("offline");
     }
     setTimeout(poll, 3000);
   }
-
-  document.addEventListener("keydown", (event) => { if (event.key === "Escape" && pinned) { pinned = null; render(true); } });
-  const observer = new ResizeObserver(() => drawMap());
-  observer.observe($("map"));
-  setInterval(() => { if (model.live) tick(); }, 1000);
-  render(true);
+  setInterval(tick, 1000);
   poll();
 }
 

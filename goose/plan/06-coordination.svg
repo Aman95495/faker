@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1020 640" role="img" aria-labelledby="title desc">
+  <title id="title">Coordinated swarm  /  One integrated candidate</title>
+  <desc id="desc">Specialists exchange structured findings. The runner controls permissions, integration and publication.</desc>
+  <defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8Z" fill="#526680"/></marker></defs>
+  <rect width="1020" height="640" rx="22" fill="#f3f6fb"/>
+  <g font-family="Arial, sans-serif" fill="#152945">
+    <text x="42" y="53" font-size="28" font-weight="bold">Coordinated swarm  /  One integrated candidate</text>
+    <text x="42" y="84" font-size="17" fill="#485e7a">Specialists exchange structured findings. The runner controls permissions, integration and publication.</text>
+    <path d="M510 205V252" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M395 205V226H180V252" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M625 205V226H840V252" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M180 340V363H410V387" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M510 340V387" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M840 340V363H610V387" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M370 432H322" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M650 432H698" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M180 475V522" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M840 475V498H270V522" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M320 567H368" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M650 567H698" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M510 610V628H19V162H368" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <text x="187" y="153" font-size="16" text-anchor="middle" fill="#405775">Repair request</text>
+    <g transform="translate(370 119)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#6541a5"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#6541a5">Orchestrator</text>
+      <text x="19" y="63" font-size="16">Assign roles and budget</text>
+    </g>
+    <g transform="translate(40 254)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#315ac4"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#315ac4">Researcher</text>
+      <text x="19" y="63" font-size="16">Trace behavior and callers</text>
+    </g>
+    <g transform="translate(370 254)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#315ac4"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#315ac4">Architect</text>
+      <text x="19" y="63" font-size="16">Compare approaches</text>
+    </g>
+    <g transform="translate(700 254)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#315ac4"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#315ac4">Tester</text>
+      <text x="19" y="63" font-size="16">Define expected behavior</text>
+    </g>
+    <g transform="translate(40 389)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#6541a5"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#6541a5">Implementer</text>
+      <text x="19" y="63" font-size="16">Isolated source edits</text>
+    </g>
+    <g transform="translate(370 389)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#6541a5"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#6541a5">Shared plan</text>
+      <text x="19" y="63" font-size="16">Evidence and ownership</text>
+    </g>
+    <g transform="translate(700 389)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#6541a5"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#6541a5">Tester</text>
+      <text x="19" y="63" font-size="16">Isolated regression tests</text>
+    </g>
+    <g transform="translate(40 524)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#914814"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#914814">Integrate</text>
+      <text x="19" y="63" font-size="16">Reject conflicting writes</text>
+    </g>
+    <g transform="translate(370 524)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#007769"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#007769">Review and checks</text>
+      <text x="19" y="63" font-size="16">Judge the same candidate</text>
+    </g>
+    <g transform="translate(700 524)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#007769"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#007769">Publish draft</text>
+      <text x="19" y="63" font-size="16">Human decision</text>
+    </g>
+  </g>
+</svg>

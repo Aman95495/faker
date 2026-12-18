@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1020 640" role="img" aria-labelledby="title desc">
+  <title id="title">Current system  /  One task, two cloud jobs</title>
+  <desc id="desc">The launcher follows one run ID. The work job prepares the change. Only the publisher can write to GitHub.</desc>
+  <defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8Z" fill="#526680"/></marker></defs>
+  <rect width="1020" height="640" rx="22" fill="#f3f6fb"/>
+  <g font-family="Arial, sans-serif" fill="#152945">
+    <text x="42" y="53" font-size="28" font-weight="bold">Current system  /  One task, two cloud jobs</text>
+    <text x="42" y="84" font-size="17" fill="#485e7a">The launcher follows one run ID. The work job prepares the change. Only the publisher can write to GitHub.</text>
+    <path d="M320 162H368" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M650 162H698" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M840 205V252" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M700 297H652" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M370 297H322" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M180 340V387" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M840 340V387" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M700 432H652" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M980 297H1000V567H982" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M700 567H652" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <g transform="translate(40 119)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#315ac4"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#315ac4">Terminal or VS Code</text>
+      <text x="19" y="63" font-size="16">Public task, files or answer</text>
+    </g>
+    <g transform="translate(370 119)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#315ac4"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#315ac4">Local launcher</text>
+      <text x="19" y="63" font-size="16">Validate and dispatch</text>
+    </g>
+    <g transform="translate(700 119)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#6541a5"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#6541a5">GitHub Actions</text>
+      <text x="19" y="63" font-size="16">Check runner and pin base</text>
+    </g>
+    <g transform="translate(700 254)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#6541a5"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#6541a5">Work job</text>
+      <text x="19" y="63" font-size="16">Plan, edit, review and test</text>
+    </g>
+    <g transform="translate(370 254)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#007769"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#007769">Tested candidate</text>
+      <text x="19" y="63" font-size="16">Files, history and digest</text>
+    </g>
+    <g transform="translate(40 254)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#007769"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#007769">Publish job</text>
+      <text x="19" y="63" font-size="16">Recheck identity and scope</text>
+    </g>
+    <g transform="translate(40 389)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#007769"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#007769">Draft pull request</text>
+      <text x="19" y="63" font-size="16">Human review and merge</text>
+    </g>
+    <g transform="translate(700 389)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#315ac4"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#315ac4">Progress artifacts</text>
+      <text x="19" y="63" font-size="16">Sanitized event batches</text>
+    </g>
+    <g transform="translate(370 389)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#315ac4"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#315ac4">Local dashboard</text>
+      <text x="19" y="63" font-size="16">Inspect stages and retries</text>
+    </g>
+    <g transform="translate(700 524)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#914814"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#914814">Checkpoint if saved</text>
+      <text x="19" y="63" font-size="16">Task, plan and feedback</text>
+    </g>
+    <g transform="translate(370 524)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#914814"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#914814">Resume command</text>
+      <text x="19" y="63" font-size="16">New run, fresh checkout</text>
+    </g>
+  </g>
+</svg>

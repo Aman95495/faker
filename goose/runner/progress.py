@@ -19,7 +19,7 @@ FIXED_STAGES = (
     ("repair-2", "Repair 2"),
     ("change-review-3", "Review after repair 2"),
     ("verification-3", "Verify repair 2"),
-    ("publish", "Draft publication"),
+    ("publish", "PR publication and replies"),
 )
 STAGE_ID = re.compile(r"[a-z][a-z0-9-]{1,39}")
 

@@ -275,6 +275,8 @@ class AgentWorkspace:
     def tool_server(self, stage):
         settings = {"root": str(self.root), "state": str(self.state), "stage": stage, "image": self.image}
         settings["events"] = os.environ.get("GOOSE_EVENTS", "")
+        if hasattr(self, "owner"):
+            settings["owner"] = self.owner
         return [sys.executable, "-B", str(GOOSE / "runner" / "tools.py"), json.dumps(settings)]
 
     def summary(self):
@@ -300,6 +302,7 @@ class Checks:
     def __init__(self, tree, settings, temp):
         self.tree = tree
         self.settings = settings
+        self.setup_tree = tree
         self.temp = temp
         self.image = settings["image"]
         self.local_image = ""
@@ -312,7 +315,7 @@ class Checks:
             self.ready = True
             return
         source = self.temp / f"setup-source-{uuid.uuid4().hex}"
-        snapshot(self.tree, source)
+        snapshot(self.setup_tree, source)
         self.container = docker(
             "create",
             "--mount",
@@ -386,7 +389,7 @@ def model_stage(display, stage, packet, ask, validate, workspace=None):
     details = [("Task and stage instructions", request + "\n\n" + instructions + "\n\n" + contract)]
     if stage == PLAN_STAGES[0]:
         excerpts = "\n\n".join(f"{path}\n{text}" for path, text in packet["evidence"].items())
-        details.append(("Public repository excerpts", excerpts))
+        details.append(("Repository excerpts", excerpts))
     else:
         details.append(("Context paths", "\n".join(packet["evidence"])))
         if packet["handoffs"]:
@@ -448,7 +451,7 @@ def finish_handoff(stage, result):
 def restore(saved, evidence):
     """Return the still-valid planning prefix and earlier edit feedback from a checkpoint.
 
-    Checkpoints never hold candidate files (they are public artifacts), so a resumed run edits from its own base.
+    Checkpoints never hold candidate files (artifacts are visible to repository readers), so a resumed run edits from its own base.
     A handoff that no longer validates against this run's evidence ends the restored prefix.
     """
     handoffs = {}
@@ -485,14 +488,20 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
     """Plan, edit, review and verify. `saved` is a validated checkpoint; `state` collects the next checkpoint."""
     saved = saved or {}
     state = {} if state is None else state
-    emit(PLAN_STAGES[0], "active", "Collecting public repository context")
+    emit(PLAN_STAGES[0], "active", "Collecting repository context")
     try:
         evidence, terms = context(tree, task, settings)
     except (OSError, Refusal) as error:
         emit(PLAN_STAGES[0], "failed", str(error))
         raise
+    evidence.update(state.get("review_evidence", {}))
     handoffs, feedback, failures = restore(saved, evidence)
     state.update(handoffs=handoffs, feedback=feedback, failures=failures)
+    team = None
+    if state.get("mode") == "swarm":
+        from goose.runner.swarm import Team
+
+        team = Team(checks, settings)
     packet = {
         "task": task,
         "evidence": evidence,
@@ -513,7 +522,12 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
             )
             log("stage", f"{stage} restored")
             continue
-        result = model_stage(stage, stage, packet, ask, lambda reply: handoff(reply, evidence))
+        request = packet
+        if team:
+            request = dict(packet, role=team.config["roles"][stage], messages=team.messages[-8:])
+        result = model_stage(stage, stage, request, ask, lambda reply: handoff(reply, evidence))
+        if team and result["status"] == "ok":
+            team.send(stage, request["role"], "team", result["points"], result["paths"], 0)
         finish_handoff(stage, result)
         log("stage", f"{stage} {result['status']}")
         if result["status"] != "ok":
@@ -529,7 +543,7 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
         review_step = "change-review" if attempt == 1 else f"change-review-{attempt}"
         verify_step = "verification" if attempt == 1 else f"verification-{attempt}"
         # One workspace for the whole run: each repair session continues from the files the last one left.
-        workspace = workspace or checks.workspace()
+        workspace = workspace or team or checks.workspace()
         session_packet = dict(
             packet,
             evidence={path: excerpt for path, excerpt in evidence.items() if path in chosen},
@@ -539,11 +553,18 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
             review=feedback,
         )
         try:
-            reply = model_stage(edit_step, edit, session_packet, ask, session_result, workspace=workspace)
+            if team:
+                reply = team.execute(edit_step, session_packet, ask, attempt)
+                if reply["status"] in ("revise", "unsafe"):
+                    state["unsafe"] = reply["status"] == "unsafe"
+                    finish_handoff(edit_step, reply)
+                    return None, "coordinator " + reply["status"]
+            else:
+                reply = model_stage(edit_step, edit, session_packet, ask, session_result, workspace=workspace)
         except (InvalidAnswer, TransientError) as exc:
             # An unusable final message or a provider outage after the retries: the files the session left still
             # count below. With no files there is nothing to judge, so a provider outage still ends the run.
-            if isinstance(exc, TransientError) and not workspace.collect()[0]:
+            if team or (isinstance(exc, TransientError) and not workspace.collect()[0]):
                 raise
             reply = {"status": "ok", "points": [], "error": str(exc)[:280]}
         if reply["status"] == "needs_clarification":
@@ -597,6 +618,8 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
             ask,
             lambda reply: handoff(reply, {*evidence, *files}),
         )
+        if team and review["status"] != "unsafe":
+            team.send(review_step, "reviewer", "orchestrator", review["points"], review["paths"], attempt)
         finish_handoff(review_step, review)
         log("stage", f"change-review {review['status']}")
         if review["status"] in ("unsafe", "needs_clarification"):
@@ -655,6 +678,7 @@ def save_checkpoint(path, task, clarifications, state, outcome):
     """Write what a later run may resume from. Only data already shown on the public dashboard is kept."""
     checkpoint = {
         "version": CHECKPOINT_VERSION,
+        "mode": state.get("mode", "single"),
         "task": task,
         "clarifications": clarifications,
         "handoffs": state.get("handoffs", {}),
@@ -668,6 +692,23 @@ def save_checkpoint(path, task, clarifications, state, outcome):
 def main():
     settings = config()
     if sys.argv[1:] == ["config"]:
+        from goose.runner.swarm import configuration
+
+        configuration()
+        for stage in (
+            *PLAN_STAGES,
+            "edit",
+            "repair",
+            "change-review",
+            "review/triage",
+            "review/answer",
+            "swarm/coordinate",
+            "swarm/tester",
+            "swarm/implementer",
+        ):
+            prompt = GOOSE / "prompts" / f"{stage}.md"
+            if not prompt.is_file() or not 0 < len(prompt.read_text(encoding="utf-8").strip()) <= 6000:
+                raise Refusal(f"Missing, empty or oversized prompt for {stage}.")
         print("Goose project configuration is valid.")
         return
     if sys.argv[1:] == ["harness"]:
@@ -691,7 +732,11 @@ def main():
     clarifications = saved.get("clarifications", [])[-4:] + ([reply] if reply else [])
     saved["clarifications"] = clarifications
     tree = BaseTree(base)
-    state, result, outcome = {}, None, "stopped by an error"
+    mode = saved.get("mode", "single") if resume else os.environ.get("GOOSE_MODE") or "single"
+    if mode not in ("single", "swarm"):
+        raise Refusal("Unknown workflow mode.")
+    emit(PLAN_STAGES[0], "active", "Preparing workflow", [("Execution mode", mode)])
+    state, result, outcome = {"mode": mode}, None, "stopped by an error"
     try:
         with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"], prefix="goose-") as directory:
             temp = Path(directory)

@@ -1,0 +1,129 @@
+# 08 · Project change history
+
+Use this record when the workflow, prompts, configuration, tests or dashboard change. The [project timeline](01-project.md) covers the original proof of concept.
+
+## December 2026 · Documentation baseline
+
+- **Available** — [PR #11](https://github.com/Aman95495/faker/pull/11) merged at `6da9cec9`. It includes the reorganized runner, session tools, file input, checkpoint resume, provider adapters and metro dashboard. Both Goose checks passed. The Ubuntu Python 3.14 setup hit HTTP 403 from a package server and five sibling jobs were canceled.
+- **Local follow-up** — `0d66007f` aligned descriptions, prompt guidance, retry counts and resume wording with the implementation. All 39 local Python tests and the dashboard checks passed.
+- **Guide added** — Numbered chapters, standalone diagrams and a file map document the current design. The earlier locale draft predates the current editor. A fresh hosted trial is needed to assess the reorganized version.
+- **Proposed** — [Coordinated swarm](06-swarm.md) and [comparison trials](07-evaluation.md). No swarm result has been measured.
+
+- **Proposed** — [Review follow-up](09-pr-feedback.md) would update the same PR branch and automatically reply in each relevant review thread. Review rounds repeat at the developer’s direction. Humans retain control of resolution, approval and merge.
+
+## Review phase 1 · Feedback collection
+
+Read all three sources, skip answered versions and detect new human replies. Local fixtures cover pagination, filtering, edited feedback and receipts.
+
+## Review phase 2 · Protected publication
+
+The publisher rechecks branch, target and feedback before appending a commit, then reconciles replies. Local tests simulate a lost commit response, unexpected tree, changed head, duplicate reply and disallowed PRs. The read-only GitHub thread query succeeded on PR #12.
+
+## Review phase 3 · Candidate handling
+
+A local work module triages questions, uses the existing pipeline for actionable feedback, and checks the diff against individual requests. Simulated tests cover mixed feedback, empty rounds and failed tests. Publication remains separate.
+
+## Swarm phase 1 · File ownership
+
+Independent temporary checkouts share validated peer changes. The editor tools and integrator both enforce ownership. Local tests cover conflicting assignments, the combined six-file limit and removal of peer scratch files.
+
+## Swarm phase 2 · Coordination
+
+The configured planning roles exchange bounded messages. The coordinator selects tester, implementer or both. A local simulated run exercised both writers, then routed a failing check to one owner and verified the combined candidate. Model sessions run sequentially under shared pacing.
+
+## Swarm phase 3 · Dispatch
+
+Added explicit modes with single as the default and checkpoint inheritance. Fixture tests exercised Bash dispatch with files, spaces, shell metacharacters and contradictory flags.
+
+## Swarm phase 4 · Dashboard
+
+The metro map now includes an expandable six-role roster and message timeline when swarm events arrive. JavaScript tests cover message parsing and incomplete payloads. Browser and hosted verification are pending.
+
+## Review phase 4 · Dispatch
+
+Both modes accept --pr with optional guidance. The work job pins the PR head, uses trusted setup code and passes a hashed result to the separate publisher. Dashboard links identify existing PRs. Local tests covered CLI options, conflicting resume inputs and acknowledgment filtering.
+
+## Private repository controls
+
+Both modes require a private opt-in, an exact agent identity, dispatch from the default branch and a separate private model secret. Local tests reject unapproved agents and feature-branch dispatch in private repositories. No private content was submitted.
+
+## Integration review
+
+Local validation covered 56 Python tests, dashboard logic, both installed workflow copies, configuration, shell syntax and documentation links. The private demo target uses synthetic feedback and public Faker code only. Organization policy and access inheritance require a separate deployment check.
+
+## Updating the guide
+
+1. Update the chapter describing the behavior. Keep runnable examples in [usage](02-usage.md) and unimplemented commands in the proposal.
+2. Update [the file map](05-files.md) for every new, renamed or removed Goose file. Edit the relevant SVG when the flow changes. Keep illustrations next to their chapters so relative links survive copying the folder.
+3. Record the change below. Distinguish checks performed locally from hosted evidence. Include a failed or skipped check if it affects confidence. Keep secrets, private task text and local dashboard access URLs outside the record.
+4. Preview the Markdown and verify links, then include these updates with the implementation. Keep the quick reference aligned when a command changes.
+
+### Entry template
+
+```markdown
+## YYYY-MM-DD · Short change title
+
+- Status and revision — proposed, implemented locally, under review or merged. Link the commit or PR.
+- User impact — what changed and how to use it.
+- Internals — decisions, affected files and diagrams.
+- Verification — checks, observed results and links to any hosted run or draft.
+- Open work — known gaps and the next decision, if any.
+```
+
+[Back to the guide](README.md)
+
+## Packaging follow-up
+
+A hosted manifest check listed the five nested Markdown prompts as missing from Faker’s source distribution. Two targeted exclusions in tox.ini cover only the review and swarm prompt folders. Local check-manifest 0.51 passed.
+
+## Restrict planning citations
+
+A hosted documentation task stopped when the verification stage cited an absent test path. Name checks in points and cite only supplied files. Empty citations are allowed. The original validation remains enforced.
+
+## Interpret indirect review feedback
+
+Distinguish explanation, indirect changes, suggested approaches, verification and ambiguous requests. Test the hosted review path with unlabeled comments and no extra launcher guidance.
+
+## Verify the same-branch review path
+
+In the private Faker exercise, the single-agent reviewer updated an existing draft after project checks and posted one inline reply and two linked replies. Those comments included explicit instructions. The publication label now covers updates and replies as well as new drafts.
+
+## Validate specialist assignments independently
+
+A hosted coordinator twice missed the exact first-point format. The coordinator now supplies a separate target field for tester, implementer or both. Invalid assignments cannot start an editing session.
+
+## Scope specialist completion to owned files
+
+The hosted tester passed its targeted check but kept trying to edit documentation. Ownership enforcement rejected those writes. Each session now receives its own assignment ahead of the shared goal and an explicit stop instruction on peer-owned paths.
+
+## Link replies to their source
+
+Inline replies use discussion_r followed by the comment number. General comments and review summaries use issuecomment- and pullrequestreview- anchors, matching the URLs returned by GitHub.
+
+## Review the behavior a test proves
+
+A private swarm draft passed the suite yet tested repeatability instead of independence. The tester and reviewer now check the assertions against a plausible broken implementation. Passing checks alone cannot establish that the intended behavior is covered.
+
+## Route repairs by changed file ownership
+
+When a failed check names an edited file with line and column, include its owner. A single changed test with a lint error goes directly to the tester even when the coordinator chose implementation. Diagnostics never expand the editable scope.
+
+## Check style before the tester hands off
+
+Targeted pytest runs missed whitespace errors. The tester should run the configured focused checks without file arguments after its final edit. The independent verification step still enforces all checks.
+
+## Report failed review checks after replies
+
+A review round that exhausts checks sends its failure replies without updating the branch. It now surfaces the tests_failing job output so the existing final workflow step reports failure even when reply delivery succeeds.
+
+## Verify multiple private review rounds
+
+The same swarm draft received a follow-up commit and a later code suggestion. The final change advanced one instance and compared an independent second instance with an untouched reference. All three focused checks passed, the main suite passed 2,511 tests with 10 skips, and the override suite passed 8. The review thread stayed unresolved. Rechecking feedback returned no pending items. The deployment was personal and private with public Faker code and synthetic reviews.
+
+## Separate execution, swarm and PR review views
+
+Replaced the metro map with a chronological stage view, six-role swarm canvas and review inspector. Added locally served mascot artwork, hover and click reactions, keyboard controls and reduced motion. The viewer waits for progress batches before reporting completion and reads verified review patches locally. Setup checks role assignments and required prompts. Browser checks used recorded run events and simulated states, including missing data and early failure.
+
+## Give the mascots independent 3D movement
+
+The local WebGL renderer builds the Goose characters from parametric surfaces. Head, beak, eyes, wings and props move separately, with a smile on selection. No external 3D library, hosted assets or credentials are required. The viewer retains the lightweight image fallback and motion controls.

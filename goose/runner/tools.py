@@ -1,8 +1,7 @@
 """Workspace tools for the implement and repair agent sessions, served over MCP stdio.
 
-The agent gets an editor, not a shell: it can list, search and read files, make exact replacements or create files
-inside the configured edit scope, and run the configured focused checks in the same isolated, network-free container
-used for verification. Every write is validated here, so the harness and the model are never trusted with scope.
+The agent can browse files, edit within scope and delete files created during this run.
+Targeted and focused checks use the same container isolation as verification.
 
 Run by a harness as: python3 -B goose/runner/tools.py '<json settings>'
 """
@@ -109,6 +108,11 @@ class Workspace:
         self.stage = settings["stage"]
         self.image = settings["image"]
         self.project = config()
+        self.owner = settings.get("owner")
+        if self.owner:
+            from goose.runner.swarm import configuration
+
+            self.test_paths = configuration()["test_paths"]
         saved = json.loads(self.state.read_text()) if self.state.exists() else {}
         self.changed = saved.get("changed", [])
         self.created = saved.get("created", [])
@@ -149,6 +153,13 @@ class Workspace:
     def writable(self, path):
         if not allowed_path(path) or not matches(path, self.project["edit"]):
             raise ToolError(f"{path} is outside the edit scope {self.project['edit']} or is a protected file.")
+        if self.owner:
+            from goose.runner.swarm import owner
+
+            if owner(path, self.test_paths) != self.owner:
+                raise ToolError(
+                    "Another specialist owns this path. Do not retry. Finish only your assignment and return."
+                )
         if path not in self.changed and len(self.changed) >= MAX_FILES:
             raise ToolError(f"A candidate may change at most {MAX_FILES} files: {', '.join(self.changed)}.")
 
@@ -240,6 +251,7 @@ class Workspace:
     def delete_file(self, path):
         if path not in self.created or not self.resolve(path).is_file():
             raise ToolError(f"Only files created in this run can be deleted: {', '.join(self.created) or 'none'}.")
+        self.writable(path)
         self.resolve(path).unlink()
         self.created.remove(path)
         self.changed.remove(path)

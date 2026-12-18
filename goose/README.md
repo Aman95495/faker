@@ -6,39 +6,43 @@ Run from the repository root in any Bash terminal, including VS Code.
 
 ```sh
 bash goose/run.sh 'Describe one public, benign maintenance task'
+bash goose/run.sh --swarm 'Coordinate a regression test and behavior fix'
+bash goose/run.sh --pr 12                         # manually address PR feedback
+bash goose/run.sh --swarm --pr 12                 # same PR with coordinated workers
 bash goose/run.sh -f docs/task.md                   # the file is the task
 bash goose/run.sh -f spec.md -f notes.md 'Extra'    # text first, then each file as an attachment
 bash goose/run.sh --files 'spec.md notes.md'        # space-separated list, used by the VS Code task
 bash goose/run.sh --resume 123456789 'Use en_US'    # continue a stopped run with an answer or guidance
 ```
 
-Tasks can be multi-line Markdown up to 12,000 characters, and answers up to 4,000. Without text, the first file is the task and the remaining files are appended as attachments. The first line of the task becomes the draft PR title. In VS Code, use **Terminal → Run Task** and choose one of the `Goose:` tasks: run a typed task, run the open file, run several files, or resume a run.
+Tasks can be multi-line Markdown up to 12,000 characters, and answers up to 4,000. Without text, the first file is the task and the remaining files are appended as attachments. The publisher shortens the first nonblank task line to at most 72 characters and prefixes it with `Goose:` or `Tests failing:`. In VS Code, use **Terminal → Run Task** and choose one of the `Goose:` tasks: run a typed task, run the open file, run several files, or resume a run.
 
-The launcher uses the current branch's pushed runner and watches its exact GitHub Actions run. The candidate always starts from the repository's default branch at a pinned commit. A successful run prints the run link, checks and any draft PR link.
+The launcher uses the current branch's pushed runner and watches its exact GitHub Actions run. New tasks start from the pinned default branch. Review rounds use the latest head of the selected same-repository PR. See [the review guide](plan/09-pr-feedback.md). The terminal shows the run link, stage progress, final outcome and any draft PR link.
 
 ## Install in another repository
 
 Everything Goose needs lives in `goose/`. To move it to another repository:
 
-1. Copy the whole `goose/` folder into a **public** GitHub.com repository that you control. Both the workflow and the publisher refuse private repositories, because progress, checkpoints and candidates are published as public artifacts.
+1. Copy the whole `goose/` folder into a repository you control. Private repositories require [explicit opt-in, an approved agent and a separate key](plan/02-usage.md#private-organization-setup).
 2. Edit the per-repository files. These are the only files you are expected to change:
 
    | File | Change it for each repo? | What it controls |
    | --- | --- | --- |
    | `project.yml` | **Yes, always** | `context`, `search` and `edit` paths, the Docker `image`, `setup` commands, `focused` and `full` checks, the optional `targeted` test command, and `agent` (harness, provider, model, key variable, pacing) |
+   | `swarm.yml` | When using swarm | Match the project test paths and assign each planning stage to a role |
    | `prompts/*.md` | Optional | Stage guidance. Add repo-specific rules here, or list an `AGENTS.md` in `context` |
    | `flow.yml` | Optional | Which planning stages run, their order, and their roles |
    | `install/goose.yml` | Only to pin a different harness version | The Actions workflow; `setup.sh` copies it to `.github/workflows/` |
 
-3. Run `bash goose/setup.sh`. It validates `project.yml` and `flow.yml`. It installs `install/goose.yml` and `install/goose-tests.yml` into `.github/workflows/`, and `install/vscode-tasks.json` as `.vscode/tasks.json` if that file does not exist yet. It never overwrites a workflow that differs; review the difference and copy it explicitly. Commit `goose/` and the installed files, then merge to the default branch. GitHub registers a manual workflow only from the default branch.
-4. Add the repository Actions secret `GOOSE_MODEL_API_KEY` with the API key of the configured provider. In **Settings → Actions → General**, allow GitHub Actions to create pull requests. Only the publish job gets write access, and it uses it only to open drafts.
+3. Run `bash goose/setup.sh`. It validates `project.yml`, `flow.yml`, `swarm.yml` and the required prompts. It installs `install/goose.yml` and `install/goose-tests.yml` into `.github/workflows/`, and `install/vscode-tasks.json` as `.vscode/tasks.json` if that file does not exist yet. It never overwrites a workflow that differs; review the difference and copy it explicitly. Commit `goose/` and the installed files, then merge to the default branch. GitHub registers a manual workflow only from the default branch.
+4. For public repositories add the repository Actions secret `GOOSE_MODEL_API_KEY` with the API key of the configured provider. In **Settings → Actions → General**, allow GitHub Actions to create pull requests. Only the publish job gets write access, which it uses to publish the tested files on a run branch and open a draft.
 5. On the machine that dispatches tasks, install Git, Bash, Python 3 and the GitHub CLI (`gh auth login`). VS Code is optional.
 
 Outside `goose/`, check two repo-specific things:
 - **Packaging checks:** if the repo checks its source distribution (for example check-manifest or MANIFEST.in), exclude `goose/`. Faker does this in `tox.ini`.
 - **Test discovery:** if the repo's test runner collects from the repository root, keep it out of `goose/tests` (Faker sets `testpaths = tests` in `setup.cfg`).
 
-Nothing in `goose/` hardcodes a repository name, account, language, default branch or editor. `GOOSE_DISPATCH_WORKFLOW` can point the launcher to another registered workflow file for a migration test.
+The launcher detects the repository and the workflow resolves its default branch. The supplied project configuration targets Faker. The runner also checks Python syntax for changed `.py` files. `GOOSE_DISPATCH_WORKFLOW` can point the launcher to another registered workflow file for a migration test.
 
 ## Models, providers and harnesses
 
@@ -49,28 +53,28 @@ The `agent` block in `project.yml` chooses who does the model work:
 ```
 
 - **Another provider through Goose:** Goose supports many providers. Change `provider`, `model` and `key_env`, for example `"provider": "anthropic", "model": "claude-sonnet-5-5", "key_env": "ANTHROPIC_API_KEY"` or `"provider": "openai", "key_env": "OPENAI_API_KEY"`. Put that provider's key in `GOOSE_MODEL_API_KEY`. The runner passes the key to the harness only under `key_env`.
-- **Claude Code instead of Goose:** set `"harness": "claude-code"`, a Claude model such as `"claude-haiku-5-5"`, and `"key_env": "ANTHROPIC_API_KEY"`. The workflow installs a pinned Claude Code. Each stage runs `claude -p --bare --tools ""` with no tools, MCP servers, settings files, `CLAUDE.md` or session storage, and the whole request on stdin.
-- **Pacing:** `pace_seconds` is the minimum gap between model calls. Keep it high on free tiers; set it to 0 for paid keys.
+- **Claude Code** runs with built-in tools and session persistence disabled. Set `"harness": "claude-code"`, choose a Claude model and set `"key_env": "ANTHROPIC_API_KEY"`. The workflow installs a pinned CLI. It receives the packet on stdin and connects to the workspace MCP server only for edit and repair sessions.
+- **Pacing** uses `pace_seconds` to space harness invocations. A single editing session can make multiple model requests. Tool replies are spaced at least four seconds apart. Concurrent runs share provider limits.
 
 **Adding another harness**, for example Aider or Codex CLI, means changing three places:
 1. In `runner/agents.py`, subclass `Agent`. Implement `run()`, which runs one call and returns the process result, and `reply()`, which extracts the final text. Optionally implement `diagnostics()` for errors the harness reports on stdout. Register the class in `HARNESSES`.
 2. Add its install step to `install/goose.yml`, conditioned on `steps.agent.outputs.harness`.
 3. Allow its name in the `harness` check in `runner/publish.py`.
 
-The pipeline only calls `agent(stage, packet)` and receives one JSON object. Prompts, retries, validation, checks, checkpoints and publishing do not change.
+The pipeline calls `agent(stage, packet, workspace=None)`. Planning and review return JSON handoffs. Edit and repair receive the workspace server command and return a summary. The runner collects the actual changes from the workspace.
 
 Earlier versions read the secret `GOOSE_GEMINI_FREE_API_KEY`. The workflow still falls back to it when `GOOSE_MODEL_API_KEY` is not set.
 
 ## How the agent implements a change
 
-Implementation and repair are agent sessions, like a developer working in an IDE. Everything else is a fixed step.
+The runner collects evidence and checks the result. Planning and review use the supplied evidence without workspace tools. Implementation and repair can explore files, edit them and run configured checks.
 
 | Step | Kind | What happens |
 | --- | --- | --- |
-| Context | fixed | Collect tracked excerpts for the task |
+| Evidence collection | fixed | Collect tracked excerpts for the task |
 | Planning stages (`flow.yml`) | model, no tools | Each stage returns a validated JSON handoff |
 | Implementation | **agent session** | Explore, write a failing test, fix, run tests, iterate |
-| Scope and syntax validation | fixed | The candidate must stay in `edit` scope, change at most 6 files, contain no credentials, and parse |
+| Scope and syntax validation | fixed | The candidate must stay in `edit` scope, change at most 6 files, pass credential screening and parse successfully for changed Python files |
 | Change review | model, no tools | Independent review of the actual diff |
 | Verification | fixed | `focused` and `full` checks on a clean snapshot in an isolated container |
 | Repair 1 and 2 | **agent session** | Same loop, given the failures and review findings |
@@ -78,24 +82,27 @@ Implementation and repair are agent sessions, like a developer working in an IDE
 
 A session's only tools come from `runner/tools.py`, an MCP server the harness starts:
 - `list_files`, `search` and `read_file`, which shows line numbers.
-- `replace_in_file` and `create_file`. These enforce the edit scope and the six-file budget. Each reply shows the edited region and, for Python files, a syntax check. When an anchor is missing, the reply names the closest line.
-- `run_tests`, at most six runs per session. With `paths` such as `tests/test_x.py::test_name`, it runs those through the `targeted` command; without paths, it runs the `focused` checks.
+- `replace_in_file` requires a unique match and reports the edited region. `create_file` can rewrite files created during the same run. Both enforce edit scope, check Python syntax and share a six-file limit.
+- `delete_file` can remove only files created during this run.
+- `run_tests`, at most six runs per session. With `paths` such as `tests/test_x.py::test_name`, it requires the optional `targeted` command and appends the requested paths; without paths, it runs the `focused` checks.
 
-There is no shell. Tests run in the same network-free, read-only, credential-free container as verification. The files the session leaves are the candidate, even if its final message is malformed or it reaches its 40-turn or 15-minute limit. One workspace persists for the run, so each repair continues from the previous files. The tool server waits at least 4 seconds between tool replies, which keeps a session under free-tier request limits. The dashboard shows each tool action as it happens.
+The agent has no shell. Each check runs in a fresh container with a read-only checkout, no network and no model credentials. The dashboard shows tool activity.
+
+Each editing session has a limit of 40 turns or 15 minutes. If the final summary is malformed, the session reaches a limit or transient provider retries run out, the runner can still validate changes left in the workspace. The files must pass the same scope, syntax and review checks. Retries and repairs within one run share those files. A separate [resumed run](#resume-a-stopped-run) starts with a fresh checkout.
 
 ## Change the flow
 
-`flow.yml` lists the planning stages in order. Each stage has an `id`, a dashboard `label` and an optional `group`; consecutive stages in the same group are boxed together on the dashboard. Three roles tie planning to editing:
+`flow.yml` lists 1 to 12 planning stages in order. Each requires an `id` and a dashboard `label`. Optional `about` text describes the stage in the inspector. The stage rail follows the configured order. Keep `swarm.yml` roles in sync with every added or removed stage. Three settings connect planning to editing.
 
-- `files_from`: the stage whose `paths` choose the files the editor may change.
+- `files_from`: the stage whose `paths` select the initial evidence for editing. The `edit` patterns in `project.yml` and the runner’s protected paths govern writes.
 - `edit_handoffs`: the stages whose outputs the editor and repair stages see.
 - `pr_notes`: the stages whose points appear in the draft PR.
 
 - **Add a stage:** create `prompts/<id>.md` and add `{"id": "<id>", "label": "..."}` to `plan` where it should run. The dashboard, progress events, resume and tests pick it up automatically.
-- **Edit a stage:** change its prompt file. Prompts must stay under 6,000 characters and must not contain `{{`, `{%` or `{#`; the tests enforce both.
+- **Edit a stage:** change its prompt file. Prompts must contain 1 to 6,000 characters and must not contain `{{`, `{%` or `{#`; the tests enforce both.
 - **Remove or reorder stages:** change `plan`, and keep the roles pointing at stages that still exist. `setup.sh` and the tests reject a flow whose stage has no prompt, whose id is reserved, or whose roles name a missing stage.
 
-Every planning stage returns the same JSON handoff: `status`, 1 to 4 `points` and up to 6 cited `paths`. A status other than `ok` stops the run with a checkpoint. The steps after planning are fixed, because the runner's safety guarantees depend on them: edit, change review, isolated verification, at most two repairs, then publication. Only their prompts (`edit.md`, `repair.md`, `change-review.md`) and the session tools can change.
+Every planning stage returns the same JSON handoff: `status`, 1 to 4 `points` and up to 6 cited `paths`. A status other than `ok` stops planning. Unsafe stops cannot be resumed. The steps after planning are fixed, because the runner's safety guarantees depend on them: edit, change review, isolated verification, at most two repairs, then publication. Only their prompts (`edit.md`, `repair.md`, `change-review.md`) and the session tools can change.
 
 ## Folder layout
 
@@ -115,19 +122,19 @@ goose/
 │   ├── tools.py     MCP server with the editor tools for implement and repair sessions
 │   ├── publish.py   project.yml validation; revalidates the tested candidate and opens the draft
 │   └── progress.py  flow loading, event schema, redaction, retry budget and task-text rules
-├── dashboard/       local viewer: server.py, index.html, app.js
+├── dashboard/       local viewer, styles, interactions and mascot sheet
 └── tests/           python3 -m unittest discover -s goose/tests -t .   and   node goose/tests/test_dashboard.mjs
 ```
 
-The Python code is a package. Run it from the repository root with `python3 -m goose.runner.pipeline`, `goose.runner.publish` or `goose.dashboard.server`. The Goose test workflow runs the tests and fails if an installed file differs from its template in `install/`.
+The Python code is a package. Run it from the repository root with `python3 -m goose.runner.pipeline`, `goose.runner.publish` or `goose.dashboard.server`. The Goose test workflow runs the tests and fails if either installed workflow differs from its template in `install/`.
 
 ## Resume a stopped run
 
 GitHub-hosted runners are single-use virtual machines, so a later run cannot reattach to the same computer. Keeping a runner alive while it waits for an answer would spend Actions minutes on every question. A persistent self-hosted runner on a public repository would let pull requests from forks run code on that machine. Goose saves a checkpoint instead.
 
-Every run that ends without a passing draft uploads a `goose-checkpoint` artifact, kept for seven days. This includes clarification questions, plan revisions, failing tests, three exhausted attempts, and provider or infrastructure errors. The checkpoint holds the task, earlier clarifications, the validated planning handoffs, and the last review and check feedback. It never holds candidate file contents, because artifacts of a public repository are publicly downloadable. Unsafe stops write no checkpoint.
+When the pipeline stops before a passing result, it normally saves a `goose-checkpoint` artifact for seven days. It includes the task, clarifications, validated planning handoffs and available review and check feedback. Candidate files stay out of the checkpoint. Unsafe stops, early setup failures and failures after a passing candidate reaches publication can leave no checkpoint.
 
-`bash goose/run.sh --resume RUN_ID "answer"` starts a new run on a fresh runner. The launcher prints this command whenever a run ends without a draft. The new run checks that `RUN_ID` is a completed manual dispatch in the same repository, downloads its checkpoint and pins the current default branch. It then revalidates each saved handoff against freshly collected evidence. The run continues at the first stage that is missing, stopped or no longer valid, so a question asked by `think-before-coding` is answered by rerunning `think-before-coding` with the answer added as a clarification. When the whole plan is restored, editing starts again from the base with the earlier review and test feedback, with a fresh budget of three attempts. Up to five clarifications are kept across chained resumes.
+`bash goose/run.sh --resume RUN_ID "answer"` starts a new run on a fresh runner. Check the original run’s artifacts for `goose-checkpoint` before resuming. The new run checks that `RUN_ID` is a completed manual dispatch in the same repository, downloads its checkpoint and pins the current default branch. It then revalidates each saved handoff against freshly collected evidence. The run continues at the first stage that is missing, stopped or no longer valid, so a question asked by `think-before-coding` is answered by rerunning `think-before-coding` with the answer added as a clarification. When the whole plan is restored, editing starts again from the base with the earlier review and test feedback, with a fresh budget of three attempts. A new answer is appended to the last four clarifications.
 
 ## Configure the project and prompts
 
@@ -137,24 +144,30 @@ Set `image` to a trusted Linux Docker image with `/bin/sh` and `/usr/bin/env`. P
 
 To change the prompts or stages, see [Change the flow](#change-the-flow).
 
-The stages follow a blueprint like the one Stripe describes for its Minions agents: deterministic steps (context collection, scope validation, isolated checks, publication) alternate with agent steps that have narrow inputs and a bounded number of repair rounds, and the result is handed to a human as a draft PR. The planning prompts adapt the four principles in [andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills) (think before coding, simplicity first, surgical changes, goal-driven execution). The brainstorm, plan-review, edit, repair and change-review prompts adapt practices from [obra/superpowers](https://github.com/obra/superpowers): brainstorming, writing-plans, test-driven-development, systematic-debugging, requesting-code-review and verification-before-completion. Both sources are MIT licensed. The prompts are rewritten to fit each stage's JSON contract. Each call is a separate, isolated harness session. It receives selected public excerpts and validated handoffs. The model proposes small, exact text substitutions and the runner applies them to temporary test snapshots. The model gets no tools: its bounded evidence packet is embedded in the prompt.
+The stages follow a blueprint like the one Stripe describes for its Minions agents: deterministic steps (context collection, scope validation, isolated checks, publication) alternate with agent steps that have narrow inputs and a bounded number of repair rounds, and the result is handed to a human as a draft PR. The planning prompts adapt the four principles in [andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills) (think before coding, simplicity first, surgical changes, goal-driven execution). The brainstorm, plan-review, edit, repair and change-review prompts adapt practices from [obra/superpowers](https://github.com/obra/superpowers): brainstorming, writing-plans, test-driven-development, systematic-debugging, requesting-code-review and verification-before-completion. Both sources are MIT licensed. The prompts are rewritten to fit each stage's JSON contract. Each harness invocation starts with a fresh conversation. The runner embeds selected evidence and validated handoffs in the prompt. Edit and repair sessions also receive a summary of workspace changes and recent tool actions.
 
 ## Outcomes
 
 - **Passed** opens a draft after review and all configured checks pass on the candidate bytes. The PR shows the task, the plan and review notes, the tested base and candidate digests, and the attempt history.
 - **Tests failing** opens a clearly marked draft if a reviewed candidate still fails checks after all three attempts. The draft includes the check results, tested commit, attempt history and run link. The Actions run finishes with a failure status.
-- **No draft** covers clarification (the question is printed in the terminal and the dashboard), no change, an unsafe or unvalidated candidate, provider or infrastructure errors, and a base that moved before publishing. See the run for the exact reason. If GitHub advances the base during PR creation, the draft still records the original tested SHA and the run reports the race.
+- **No draft** covers clarification (the question is printed in the terminal and the dashboard), no change, an unsafe or unvalidated candidate, unrecoverable provider or infrastructure errors, and a base that moved before publishing. See the run for the exact reason. If GitHub advances the base during PR creation, the draft still records the original tested SHA and the run reports the race.
 
 Each run has a unique branch and reruns reuse any draft already created for that run. Tests run without provider credentials or GitHub write access. A fresh publisher checks the candidate digest and scope, applies it as data and never executes it. Review the draft and its exact tested SHA before merging. A repo that requires human approval should enforce it through GitHub's branch protection or rulesets.
 
-Use only public, non-sensitive task text and evidence. Check your provider's data terms. With the default free Gemini tier, Google's terms allow some free-tier inputs and outputs to be reviewed or used to improve products. Gemini 3.1 Flash-Lite is available free of charge on the free tier, with limits shared by project. Separate runs can overlap, so concurrent tasks can hit quotas. This runner paces calls and retries a transient provider failure once. See [Gemini pricing](https://aistudio.google.com/docs/pricing#gemini-3.1-flash-lite), [rate limits](https://aistudio.google.com/docs/rate-limits) and [terms](https://aistudio.google.com/docs/terms).
+Use only content approved for the configured provider. Check your provider's data terms. With the default free Gemini tier, Google's terms allow some free-tier inputs and outputs to be reviewed or used to improve products. Gemini 3.1 Flash-Lite is available free of charge on the free tier, with limits shared by project. Separate runs can overlap, so concurrent tasks can hit quotas. See [Gemini pricing](https://aistudio.google.com/docs/pricing#gemini-3.1-flash-lite), [rate limits](https://aistudio.google.com/docs/rate-limits) and [terms](https://aistudio.google.com/docs/terms).
 
 ## Run dashboard
 
+The URL opens the appropriate view for the command. Select a stage or a mascot to inspect its activity. In a swarm, choose **Run stages** for the chronological view. **PR Reviews** shows the latest eligible comment per thread, replies and the verified round diff when available. Earlier rounds link to GitHub. See [dashboard controls and privacy](plan/04-operations.md#dashboard-controls).
+
 The same task command prints one dashboard URL on `127.0.0.1`. Open it in a browser on the dispatching machine. Share the GitHub run link for remote troubleshooting and keep the local URL on your machine. Its random path grants access to that single run's progress. The local viewer runs independently of the terminal and keeps the same URL until 30 minutes after it observes completion, or up to two hours if it cannot observe completion. Reopen the original URL during that period. GitHub retains the redacted progress artifacts for one day and the run's normal logs remain available separately.
 
-GitHub Actions uploads small, immutable batches of stage events while the job runs. The local viewer reads those batches through the existing authenticated GitHub CLI. Its progress is typically a few seconds behind the runner. A missing batch or a run that stops before the first stage is shown explicitly. The terminal still prints the run and final logs.
+GitHub Actions uploads small, immutable batches of stage events while the job runs. The local viewer reads those batches through the existing authenticated GitHub CLI. Its progress is typically a few seconds behind the runner. A missing batch or a run that stops before the first stage is shown explicitly. The terminal prints stage updates and the outcome. If the viewer is unavailable, the launcher falls back to GitHub Actions and extracts a summary from the logs.
 
-The workflow publishes only bounded task instructions, selected public repository excerpts, validated observations, change summaries and redacted check results. The dashboard never needs the API key, GitHub token, raw rejected responses or candidate source patches. Submit only public, non-sensitive tasks. The publisher independently verifies the tested candidate and any existing run branch and draft before treating a retried publication as successful.
+Progress artifacts contain bounded task text, approved repository excerpts, accepted review previews, validated observations, tool activity and redacted check results. A separate candidate artifact contains the proposed files for publication. The dashboard never needs the API key, GitHub token, raw rejected responses or candidate source patches. Keep credentials out of tasks. The publisher independently verifies the tested candidate and any existing run branch and draft before treating a retried publication as successful.
 
-Before any review or test round, changed Python files are parsed (never run). A syntax error or an edit anchor that does not match exactly goes back to the same stage as a precise correction, such as `path line N: unexpected indent`. If the correction also fails, that attempt is spent and the next attempt gets the message as feedback. Repair stages always see excerpts around the lines the candidate changed. A model stage can retry one transient failure and make one safe format correction. Those retries are separate from the three candidate attempts. Verification can repeat once after a container or transport failure. Publication can repeat once after a transient GitHub API failure, using the same run branch and checking the existing draft against the tested candidate. Failed project tests still go through the candidate repair path.
+## Retries and repairs
+
+Each model stage allows up to two retries for transient provider failures, with waits of 60 and 120 seconds, and one correction for a recoverable response format error. Verification and publication each allow one transient retry. The publisher checks the existing run branch and draft against the tested candidate before reusing them.
+
+An edit that misses its anchor returns an error to the agent. Python syntax errors are reported after writing so the agent can fix them in place. The runner validates the files again before review. An invalid candidate, a review requesting changes or failed checks can trigger a repair in the same workspace. The run allows one implementation attempt and up to two repairs, independently of provider retries.

@@ -4,7 +4,8 @@ set -euo pipefail
 usage() {
   cat >&2 <<'EOF'
 Usage:
-  bash goose/run.sh "task text"
+  bash goose/run.sh [--single | --swarm] "task text"
+  bash goose/run.sh [--single | --swarm] --pr NUMBER ["guidance"]
   bash goose/run.sh -f TASK.md [-f MORE.md ...] ["extra instructions"]
   bash goose/run.sh --files "TASK.md MORE.md"
   bash goose/run.sh --resume RUN_ID ["answer or guidance"] [-f ANSWER.md ...]
@@ -15,9 +16,12 @@ EOF
   exit 2
 }
 
-files=() text='' resume='' have_text=false
+unset GOOSE_PR
+files=() text='' resume='' mode='' pr='' have_text=false
 while (($#)); do
   case $1 in
+    --pr) (($# >= 2)) && [[ -z $pr && $2 =~ ^[1-9][0-9]{0,9}$ ]] || usage; pr=$2; shift 2 ;;
+    --single | --swarm) [[ -z $mode ]] || usage; mode=${1#--}; shift ;;
     -f | --file) (($# >= 2)) || usage; files+=("$2"); shift 2 ;;
     --files) (($# >= 2)) || usage; read -ra listed <<<"$2"; files+=(${listed[@]+"${listed[@]}"}); shift 2 ;;
     -r | --resume) (($# >= 2)) || usage; resume=$2; shift 2 ;;
@@ -27,6 +31,7 @@ while (($#)); do
   esac
 done
 [[ -z $resume || $resume =~ ^[1-9][0-9]*$ ]] || { echo 'Resume needs a numeric GitHub run ID.' >&2; exit 2; }
+[[ -z $resume || -z $mode ]] || { echo 'Resume inherits the original workflow mode.' >&2; exit 2; }
 for file in "${files[@]+"${files[@]}"}"; do
   [[ -f $file && -r $file ]] || { echo "Cannot read task file: $file" >&2; exit 2; }
   content=$(<"$file")
@@ -37,7 +42,8 @@ for file in "${files[@]+"${files[@]}"}"; do
     text+=$'\n\n'"--- Attached file: ${file##*/} ---"$'\n'"$content"
   fi
 done
-[[ -n $resume || -n $text ]] || usage
+[[ -z $resume || -z $pr ]] || usage
+[[ -n $pr || -n $resume || -n $text ]] || usage
 
 cd "$(git rev-parse --show-toplevel)"
 kind=task
@@ -69,9 +75,15 @@ if [[ -n $resume ]]; then
   display="Resume of run $resume${text:+: $text}"
   echo "Resuming Goose run $resume on $repo ($ref)."
 else
-  inputs+=(-f "inputs[task]=$text")
+  inputs+=(-f "inputs[task]=$text" -f "inputs[mode]=${mode:-single}")
   display=$text
-  echo "Dispatching Goose on $repo ($ref)."
+  if [[ -n $pr ]]; then
+    inputs+=(-f "inputs[pr]=$pr")
+    export GOOSE_PR=$pr
+    display="Review PR #$pr${text:+: $text}"
+    echo "Pull request: https://github.com/$repo/pull/$pr"
+  fi
+  echo "Dispatching Goose (${mode:-single}) on $repo ($ref)."
 fi
 run=$(gh api --hostname github.com --method POST "repos/$repo/actions/workflows/$workflow/dispatches" \
   -H 'X-GitHub-Api-Version: 2026-03-10' "${inputs[@]}" --jq '.workflow_run_id')
@@ -80,13 +92,13 @@ echo "Run: https://github.com/$repo/actions/runs/$run"
 
 finish() {
   # A run without a draft (question, stop or error) can continue from its checkpoint in a new run.
-  if [[ $2 != drafted ]]; then
-    echo "Continue this run: bash goose/run.sh --resume $run \"your answer or guidance\"" >&2
+  if [[ $2 != drafted && -z $pr ]]; then
+    echo "If goose-checkpoint is available, resume with: bash goose/run.sh --resume $run \"your answer or guidance\"" >&2
   fi
   exit "$1"
 }
 
-if dashboard=$(python3 -B -m goose.dashboard.server start "$repo" "$run" "$display"); then
+if dashboard=$(GOOSE_MODE="${mode:-single}" GOOSE_PR="$pr" python3 -B -m goose.dashboard.server start "$repo" "$run" "$display"); then
   echo "Dashboard: $dashboard"
   follow_status=0
   python3 -B -m goose.dashboard.server follow "$dashboard" || follow_status=$?
@@ -108,7 +120,7 @@ gh run watch "$run" --repo "$repo" --compact --exit-status || status=$?
 for attempt in 1 2 3 4 5; do
   if logs=$(gh run view "$run" --repo "$repo" --log); then
     summary=$(printf '%s\n' "$logs" | awk '
-      match($0, /Z Goose (stage|attempt|check|question|outcome|draft|error):/) { print substr($0, RSTART + 2) }
+      match($0, /Z Goose (stage|attempt|check|question|outcome|draft|PR|error):/) { print substr($0, RSTART + 2) }
     ')
     printf '%s\n' "$summary"
     [[ $summary == *'Goose draft: '* ]] && finish "$status" drafted

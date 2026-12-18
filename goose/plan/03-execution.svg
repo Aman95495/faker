@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1020 640" role="img" aria-labelledby="title desc">
+  <title id="title">Current runner  /  One editing workspace</title>
+  <desc id="desc">Follow the arrows. Each repair returns to validation with the files already in the workspace.</desc>
+  <defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8Z" fill="#526680"/></marker></defs>
+  <rect width="1020" height="640" rx="22" fill="#f3f6fb"/>
+  <g font-family="Arial, sans-serif" fill="#152945">
+    <text x="42" y="53" font-size="28" font-weight="bold">Current runner  /  One editing workspace</text>
+    <text x="42" y="84" font-size="17" fill="#485e7a">Follow the arrows. Each repair returns to validation with the files already in the workspace.</text>
+    <path d="M320 162H368" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M650 162H698" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M510 205V252" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <text x="558" y="235" font-size="16" text-anchor="middle" fill="#405775">Approved</text>
+    <path d="M650 297H698" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M840 340V387" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M700 432H652" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M370 432H322" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M180 389V342" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M320 297H340V349H669V316H698" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M180 475V522" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M510 475V522" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M650 455H676V567H698" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <path d="M750 340V375H294V387" stroke="#526680" stroke-width="2.5" fill="none" marker-end="url(#arrow)"/>
+    <text x="493" y="369" font-size="16" text-anchor="middle" fill="#405775">Invalid candidate</text>
+    <g transform="translate(40 119)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#315ac4"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#315ac4">Collect evidence</text>
+      <text x="19" y="63" font-size="16">Tracked public excerpts</text>
+    </g>
+    <g transform="translate(370 119)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#315ac4"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#315ac4">Plan and review</text>
+      <text x="19" y="63" font-size="16">Seven stages by default</text>
+    </g>
+    <g transform="translate(700 119)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#914814"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#914814">Planning stops</text>
+      <text x="19" y="63" font-size="16">Read findings or clarify</text>
+    </g>
+    <g transform="translate(40 254)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#914814"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#914814">Repair session</text>
+      <text x="19" y="63" font-size="16">At most two repairs</text>
+    </g>
+    <g transform="translate(370 254)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#6541a5"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#6541a5">Edit session</text>
+      <text x="19" y="63" font-size="16">Scoped tools and checks</text>
+    </g>
+    <g transform="translate(700 254)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#6541a5"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#6541a5">Validate files</text>
+      <text x="19" y="63" font-size="16">Scope, content and syntax</text>
+    </g>
+    <g transform="translate(40 389)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#914814"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#914814">Assess findings</text>
+      <text x="19" y="63" font-size="16">Repair if budget remains</text>
+    </g>
+    <g transform="translate(370 389)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#007769"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#007769">Verify snapshot</text>
+      <text x="19" y="63" font-size="16">Focused and full checks</text>
+    </g>
+    <g transform="translate(700 389)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#007769"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#007769">Review diff</text>
+      <text x="19" y="63" font-size="16">Stop if unsafe or unclear</text>
+    </g>
+    <g transform="translate(40 524)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#914814"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#914814">No draft</text>
+      <text x="19" y="63" font-size="16">Unresolved or invalid edit</text>
+    </g>
+    <g transform="translate(370 524)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#007769"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#007769">Passing draft</text>
+      <text x="19" y="63" font-size="16">Approved and checks pass</text>
+    </g>
+    <g transform="translate(700 524)">
+      <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
+      <rect width="6" height="62" x="0" y="12" rx="3" fill="#914814"/>
+      <text x="19" y="35" font-size="20" font-weight="bold" fill="#914814">Tests failing draft</text>
+      <text x="19" y="63" font-size="16">Approved, final checks fail</text>
+    </g>
+  </g>
+</svg>
