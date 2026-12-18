@@ -33,6 +33,7 @@ Paths below are relative to [goose/](../). The numbered documents and illustrati
 | File | Responsibility |
 | --- | --- |
 | [__init__.py](../runner/__init__.py) | Runner package marker. |
+| [update.py](../runner/update.py) | Append tested changes with an expected head SHA and publish versioned replies. |
 | [feedback.py](../runner/feedback.py) | Read review threads, summaries and PR conversation with versioned reply receipts. |
 | [pipeline.py](../runner/pipeline.py) | Evidence selection, handoff validation, Docker checks, workspace lifecycle, attempts, checkpoints and candidate output. Start at `main()` then `pipeline()`. |
 | [agents.py](../runner/agents.py) | Build requests, invoke Goose or Claude Code, attach editor tools, pace calls and classify responses. |

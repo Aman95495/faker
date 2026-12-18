@@ -11,7 +11,7 @@ bash goose/run.sh --pr 12
 bash goose/run.sh --swarm --pr 12
 ```
 
-The first command starts a review round with the default single workflow. The second uses the [proposed swarm](06-swarm.md). Both may take extra guidance. Start with explicit dispatch once per review round on open, same-repository Goose drafts. Replies are automatic within that run. A bot reply never triggers another run. The PR number identifies the branch, diff and conversation. Checkpoint resume remains a separate operation.
+The first command starts a review round with the default single workflow. The second uses the [proposed swarm](06-swarm.md). Both may take extra guidance. Start with explicit dispatch once per review round on open feature PRs in the same repository, including manually created PRs. Only feedback from users with push access directs work. Replies are automatic within that run. A bot reply never triggers another run. The PR number identifies the branch, diff and conversation. Checkpoint resume remains a separate operation.
 
 ```mermaid
 flowchart TD

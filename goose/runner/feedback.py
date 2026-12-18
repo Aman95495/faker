@@ -158,3 +158,52 @@ def feedback(repository, number, authorized):
         if item:
             yield dict(item, kind="discussion_r")
     yield from discussions(repository, number, authorized)
+
+def snapshot(repository, number):
+    """Pin the target independently of any model-produced output."""
+    from functools import lru_cache
+    from urllib.parse import quote
+
+    if not re.fullmatch(r"[1-9][0-9]{0,9}", str(number)):
+        raise Refusal("Expected a positive pull request number.")
+    root = f"repos/{repository}"
+    repo = api(root)
+    pr = api(f"{root}/pulls/{number}")
+    head, base = pr["head"], pr["base"]
+    if (
+        repo["private"] or pr["state"] != "open" or pr["number"] != int(number)
+        or any((side.get("repo") or {}).get("full_name") != repository for side in (head, base))
+        or head["ref"] in (repo["default_branch"], base["ref"])
+        or not all(re.fullmatch("[0-9a-f]{40}", side["sha"]) for side in (head, base))
+    ):
+        raise Refusal("Expected an open PR with a feature branch in this public repository.")
+    branch = api(f"{root}/branches/{quote(head['ref'], safe='')}")
+    if branch["protected"] or branch["commit"]["sha"] != head["sha"] or branch["name"] != head["ref"]:
+        raise Refusal("PR head is protected or changed during inspection.")
+
+    @lru_cache(maxsize=128)
+    def writer(login):
+        rights = api(f"{root}/collaborators/{quote(login, safe='')}/permission")
+        return bool((rights.get("user") or {}).get("permissions", {}).get("push"))
+
+    items = list(feedback(repository, int(number), writer))
+    return {
+        "number": int(number), "branch": head["ref"], "head": head["sha"], "base": base["sha"],
+        "target": base["ref"], "items": items, "title": safe_text(pr["title"], 200),
+    }
+
+
+def prepare():
+    import os
+    from pathlib import Path
+
+    info = snapshot(os.environ["GITHUB_REPOSITORY"], os.environ["GOOSE_PR"])
+    path = Path(os.environ["RUNNER_TEMP"]) / "goose-review.json"
+    path.write_text(json.dumps(info), encoding="utf-8")
+    with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
+        print("head=" + info["head"], file=stream)
+    print(f"Goose stage: PR #{info['number']} has {len(info['items'])} pending conversations.")
+
+
+if __name__ == "__main__":
+    prepare()

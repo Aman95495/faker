@@ -15,6 +15,10 @@ Use this record when the workflow, prompts, configuration, tests or dashboard ch
 
 Read all three sources, skip answered versions and detect new human replies. Local fixtures cover pagination, filtering, edited feedback and receipts.
 
+## Review phase 2 · Protected publication
+
+The publisher rechecks branch, target and feedback before appending a commit, then reconciles replies. Local tests simulate a lost commit response, unexpected tree, changed head, duplicate reply and disallowed PRs. The read-only GitHub thread query succeeded on PR #12.
+
 ## Updating the guide
 
 1. Update the chapter describing the behavior. Keep runnable examples in [usage](02-usage.md) and unimplemented commands in the proposal.
