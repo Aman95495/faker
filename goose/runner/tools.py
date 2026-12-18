@@ -108,6 +108,11 @@ class Workspace:
         self.stage = settings["stage"]
         self.image = settings["image"]
         self.project = config()
+        self.owner = settings.get("owner")
+        if self.owner:
+            from goose.runner.swarm import configuration
+
+            self.test_paths = configuration()["test_paths"]
         saved = json.loads(self.state.read_text()) if self.state.exists() else {}
         self.changed = saved.get("changed", [])
         self.created = saved.get("created", [])
@@ -148,6 +153,11 @@ class Workspace:
     def writable(self, path):
         if not allowed_path(path) or not matches(path, self.project["edit"]):
             raise ToolError(f"{path} is outside the edit scope {self.project['edit']} or is a protected file.")
+        if self.owner:
+            from goose.runner.swarm import owner
+
+            if owner(path, self.test_paths) != self.owner:
+                raise ToolError("This path is assigned to another swarm member.")
         if path not in self.changed and len(self.changed) >= MAX_FILES:
             raise ToolError(f"A candidate may change at most {MAX_FILES} files: {', '.join(self.changed)}.")
 
@@ -239,6 +249,7 @@ class Workspace:
     def delete_file(self, path):
         if path not in self.created or not self.resolve(path).is_file():
             raise ToolError(f"Only files created in this run can be deleted: {', '.join(self.created) or 'none'}.")
+        self.writable(path)
         self.resolve(path).unlink()
         self.created.remove(path)
         self.changed.remove(path)

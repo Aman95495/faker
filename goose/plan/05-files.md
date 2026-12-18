@@ -94,3 +94,7 @@ cmp goose/install/goose-tests.yml .github/workflows/goose-tests.yml
 ```
 
 [Guide](README.md) · [Next — Swarm proposal](06-swarm.md)
+
+### Swarm phase 1 · File ownership
+
+[swarm.yml](../swarm.yml) maps planning stages to roles and defines test ownership. [swarm.py](../runner/swarm.py) coordinates isolated workspaces. [test_swarm.py](../tests/test_swarm.py) verifies integration and tool boundaries.

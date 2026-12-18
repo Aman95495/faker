@@ -275,6 +275,8 @@ class AgentWorkspace:
     def tool_server(self, stage):
         settings = {"root": str(self.root), "state": str(self.state), "stage": stage, "image": self.image}
         settings["events"] = os.environ.get("GOOSE_EVENTS", "")
+        if hasattr(self, "owner"):
+            settings["owner"] = self.owner
         return [sys.executable, "-B", str(GOOSE / "runner" / "tools.py"), json.dumps(settings)]
 
     def summary(self):

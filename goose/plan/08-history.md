@@ -43,3 +43,7 @@ A local work module triages questions, uses the existing pipeline for actionable
 ```
 
 [Back to the guide](README.md)
+
+## Swarm phase 1 · File ownership
+
+Independent temporary checkouts share validated peer changes. The editor tools and integrator both enforce ownership. Local tests cover conflicting assignments, the combined six-file limit and removal of peer scratch files.

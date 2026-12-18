@@ -1,0 +1,84 @@
+"""Coordinate owners on a single runner. Only validated files cross workspace boundaries."""
+
+import json
+import time
+
+from goose.runner.progress import GOOSE, PLAN_STAGES, emit
+from goose.runner.publish import Refusal, allowed_path, matches
+
+
+def configuration():
+    data = json.loads((GOOSE / "swarm.yml").read_text())
+    roles = data["roles"]
+    if set(roles) != set(PLAN_STAGES) or not set(roles.values()) <= {
+        "researcher", "architect", "orchestrator", "tester", "reviewer"
+    }:
+        raise Refusal("Assign a swarm role to each planning stage in swarm.yml.")
+    paths = data["test_paths"]
+    if not isinstance(paths, list) or not paths or any(
+        not isinstance(pattern, str) or not allowed_path(pattern.replace("*", "x").replace("?", "x"))
+        for pattern in paths
+    ):
+        raise Refusal("Invalid swarm test paths.")
+    return data
+
+
+def owner(path, patterns):
+    return "tester" if matches(path, patterns) else "implementer"
+
+
+class Team:
+    """Serialize model sessions to share pacing. Each writer owns a separate checkout."""
+
+    def __init__(self, checks, settings):
+        self.checks = checks
+        self.settings = settings
+        self.config = configuration()
+        self.workspaces = {}
+        self.messages = []
+        self.deadline = time.monotonic() + 45 * 60
+
+    def send(self, stage, sender, recipient, points, paths, attempt):
+        record = dict(sender=sender, recipient=recipient, points=points, paths=paths,
+                      round=attempt, id=len(self.messages) + 1, base=self.checks.tree.sha)
+        self.messages.append(record)
+        emit(stage, "active", f"{sender} → {recipient}", [("Team message", json.dumps(record))])
+
+    def workspace(self, role):
+        if role not in self.workspaces:
+            space = self.checks.workspace()
+            space.owner = role
+            self.workspaces[role] = space
+        return self.workspaces[role]
+
+    def integrated(self):
+        files, actions = {}, []
+        for role, space in self.workspaces.items():
+            changed, history = space.collect()
+            for path in changed:
+                if path in files or owner(path, self.config["test_paths"]) != role:
+                    raise Refusal("Conflicting swarm edits or incorrect file ownership.")
+            files.update(changed)
+            actions.extend(history)
+        if files:
+            self.checks.tree.validate(files, self.settings)
+        return files, actions
+
+    def sync(self, role):
+        """Make peer edits visible for tests without giving the recipient write ownership."""
+        space = self.workspace(role)
+        combined, _ = self.integrated()
+        peer_files = {p: text for p, text in combined.items() if owner(p, self.config["test_paths"]) != role}
+        for path in getattr(space, "peer_paths", set()) - peer_files.keys():
+            original = self.checks.tree.text(path)
+            target = space.root / path
+            if original is None:
+                target.unlink(missing_ok=True)
+            else:
+                target.write_bytes(original.encode())
+        for path, text in peer_files.items():
+            target = space.root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(text.encode())
+        space.peer_paths = set(peer_files)
+        return space
