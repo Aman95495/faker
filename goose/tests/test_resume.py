@@ -106,7 +106,7 @@ class TextTests(unittest.TestCase):
         self.assertIn("exceeds", text_error("x" * 4001, 4000))
 
     def test_prompt_files_fit_the_recipe(self):
-        for path in sorted((GOOSE / "prompts" / "singleAgent").glob("*.md")):
+        for path in sorted((GOOSE / "prompts").glob("*/*.md")):
             with self.subTest(prompt=path.name):
                 text = path.read_text(encoding="utf-8")
                 self.assertTrue(0 < len(text) <= 6000)

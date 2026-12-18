@@ -59,6 +59,7 @@ class Team:
         self.settings = settings
         self.config = configuration()
         self.workspaces = {}
+        self.grants = {}
         self.messages = []
         self.deadline = time.monotonic() + 45 * 60
 
@@ -87,7 +88,11 @@ class Team:
         for role, space in self.workspaces.items():
             changed, history = space.collect()
             for path in changed:
-                if path in files or owner(path, self.config["test_paths"]) != role:
+                if (
+                    path in files
+                    or owner(path, self.config["test_paths"]) != role
+                    or (role in self.grants and path not in self.grants[role])
+                ):
                     raise Refusal("Conflicting swarm edits or incorrect file ownership.")
             files.update(changed)
             actions.extend(history)
@@ -122,8 +127,10 @@ class Team:
                 decision = handoff(data, evidence)
                 if SECRET.search(json.dumps(target, ensure_ascii=False)):
                     raise Refusal("Unsafe assignment.")
-                if target not in available or not decision["paths"]:
-                    raise MalformedObservations("Choose a target from available and cite at least one evidence path.")
+                if target not in available:
+                    raise MalformedObservations("Add a top-level target. Allowed now: " + ", ".join(available))
+                if not decision["paths"]:
+                    raise MalformedObservations("Select at least one citation ID for the assignment.")
                 return dict(decision, target=target)
 
             work = dict(
@@ -208,6 +215,7 @@ class Team:
             space = self.workspace(role)
             space.read = job["read"]
             space.write = job["write"]
+            self.grants.setdefault(role, set()).update(space.write)
             request = dict(
                 task=job["objective"],
                 role=role,

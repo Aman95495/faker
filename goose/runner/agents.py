@@ -21,8 +21,8 @@ from goose.runner.publish import Refusal
 HANDOFF_CONTRACT = (
     "Return one JSON object with status (ok, needs_clarification, revise, or unsafe), "
     "points (an array of 1 to 4 nonempty, single-line printable strings, each at most 280 characters), "
-    "and paths (up to 6 distinct exact file keys from evidence or the supplied change under review, "
-    "or [] if none apply). Copy paths exactly from citation_paths or changed diff headers. Never infer paths from prose."
+    "and paths (choose 1 to 3 distinct citation IDs, at most 6, "
+    'or [] if none apply). For paths use short IDs from citation_paths, for example ["@1"]. Never invent IDs. Use actual file names for any assignment read/write lists.'
 )
 SESSION_CONTRACT = (
     "Work with the workspace tools until your assigned part is done and the focused checks pass. Then reply with only one "
@@ -108,6 +108,12 @@ class Agent:
         if not 0 < len(guidance) <= 6000:
             raise Refusal(f"Stage {stage} has an empty or oversized prompt.")
         guidance += "\n" + contracts.rule(stage, packet.get("handoffs", {}))
+        if stage == "swarm/manager":
+            guidance += (
+                " For ok the mandatory top-level target must be one of: "
+                + ", ".join(packet["available"])
+                + ". Cite at least one file."
+            )
         if "role" in packet:
             guidance = f"Team role: {packet['role']}. " + guidance
         if "schema_repair" in packet:

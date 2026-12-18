@@ -30,3 +30,7 @@ Local Python 3.15, pytest 9.0.2. Use the first parent for each input and the hum
 | CLI capture feature | ba745ac | [d959898](https://github.com/pallets/click/pull/3391) | +103 −36 | 12 failed, 29 passed → 41 passed, one skip on both |
 
 Exclude evaluation notes from runner snapshots. Separate regression checks from held-out checks. Historical public examples may be in a provider's training data.
+
+### First observations
+
+All four baseline trials stopped before editing. Both feature runs failed during context, and both bug runs during interpretation. The first revised bug trials stopped at brainstorming and manager assignment. The old citation error conflates invalid paths, duplicates, count and type. Do not infer the exact cause from that message. Revised packets enumerate file IDs and expand them only against the current evidence before applying the existing path and scope checks. The frozen runner remains available for comparisons.

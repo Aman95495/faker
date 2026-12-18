@@ -24,7 +24,11 @@ def criteria(previous):
 def rule(stage, previous):
     if stage in FIELDS:
         labels = FIELDS[stage]
-        return f"On ok give exactly {len(labels)} points in this order: " + ", ".join(labels) + ". Cite evidence paths."
+        return (
+            f"On ok give exactly {len(labels)} points in this order: "
+            + ", ".join(labels)
+            + ". Cite relevant files by ID."
+        )
     if stage == "goal-driven-execution":
         return "On ok give 2-4 distinct points each formatted as observable outcome - verify: specific check."
     if stage in ("plan-review", "change-review") and criteria(previous):

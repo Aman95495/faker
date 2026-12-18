@@ -166,13 +166,14 @@ def handoff(result, evidence):
     points, paths = result["points"], result["paths"]
     if SECRET.search(json.dumps(result, ensure_ascii=False)):
         raise InvalidAnswer("Stage handoff contains apparent credentials.")
-    if (
-        not isinstance(paths, list)
-        or len(paths) > 6
-        or any(not isinstance(path, str) or path not in evidence for path in paths)
-        or len(set(paths)) != len(paths)
-    ):
-        raise InvalidAnswer("Stage cited a path outside its packet.")
+    if not isinstance(paths, list) or any(not isinstance(path, str) for path in paths):
+        raise InvalidAnswer("Stage cited a path outside its packet (invalid citation type).")
+    if any(path not in evidence for path in paths):
+        raise InvalidAnswer("Stage cited a path outside its packet (unknown file).")
+    if len(set(paths)) != len(paths):
+        raise InvalidAnswer("Stage cited a path outside its packet (duplicate citation).")
+    if len(paths) > 6:
+        raise InvalidAnswer("Too many citations. Select at most six evidence files.")
     if error := observations_error(points):
         if result["status"] == "ok":
             raise MalformedObservations(error)
@@ -474,14 +475,24 @@ def model_stage(display, stage, packet, ask, validate, workspace=None):
     emit(display, "active", "Starting the agent session" if workspace else "Preparing the model request", details)
 
     def invoke(correction):
-        request = dict(packet, citation_paths=list(packet["evidence"]))
+        refs = {f"@{i}": p for i, p in enumerate(packet["evidence"], 1)}
+        request = dict(packet, citation_paths=refs)
         if correction:
             request["schema_repair"] = correction
         if workspace:
             # A retried or repair session starts fresh: tell it what earlier sessions left in the files.
             request = dict(request, workspace_state=workspace.summary())
             return validate(ask(stage, request, workspace=workspace.tool_server(display)))
-        return validate(ask(stage, request))
+        result = ask(stage, request)
+        if stage == "swarm/coordinate" and isinstance(result, dict) and isinstance(result.get("assignments"), dict):
+            for job in result["assignments"].values():
+                if isinstance(job, dict):
+                    for key in ("read", "write"):
+                        if isinstance(job.get(key), list):
+                            job[key] = [refs.get(p, p) if isinstance(p, str) else p for p in job[key]]
+        if isinstance(result, dict) and isinstance(result.get("paths"), list):
+            result = dict(result, paths=[refs.get(p, p) if isinstance(p, str) else p for p in result["paths"]])
+        return validate(result)
 
     try:
         # The free tier often answers 503 or 429 for a minute or two; model calls get two waits.
