@@ -34,3 +34,16 @@ Exclude evaluation notes from runner snapshots. Separate regression checks from 
 ### First observations
 
 All four baseline trials stopped before editing. Both feature runs failed during context, and both bug runs during interpretation. The first revised bug trials stopped at brainstorming and manager assignment. The old citation error conflates invalid paths, duplicates, count and type. Do not infer the exact cause from that message. Revised packets enumerate file IDs and expand them only against the current evidence before applying the existing path and scope checks. The frozen runner remains available for comparisons.
+
+### Intermediate evaluation
+
+| Runner | Case | Single | Swarm |
+|---|---|---|---|
+| Frozen baseline | Wrap | Interpretation citation stop | Interpretation citation stop |
+| Frozen baseline | Capture | Context citation stop | Context citation stop |
+| Initial redesign | Wrap | Brainstorm citation stop | Manager citation stop |
+| File IDs | Wrap | Stopped at requirement coverage | Manager target rejected |
+
+The response-template follow-up resumed the single-agent run at plan review. It passed that gate, wrote source and tests, and entered repair. Score this separately from a fresh end-to-end pass. Track provider retries separately from edit attempts. Hosted controls must establish the project suite is green in the actual test container before attributing all failures to a candidate.
+
+The local full-suite controls passed 1,586, 1,597 and 1,601 tests at ba745ac, d959898 and 7c99ebe respectively, with one expected failure each. Click excludes stress tests by default.
