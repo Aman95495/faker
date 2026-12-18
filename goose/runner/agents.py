@@ -24,7 +24,7 @@ HANDOFF_CONTRACT = (
     "or [] if none apply). Never infer paths from commands or file references in prose."
 )
 SESSION_CONTRACT = (
-    "Work with the workspace tools until the task is done and the focused checks pass. Then reply with only one "
+    "Work with the workspace tools until your assigned part is done and the focused checks pass. Then reply with only one "
     'JSON object {"status":"ok","points":["what you changed and how you verified it"]} with 1 to 4 single-line '
     "points of at most 280 characters. Use status needs_clarification with the question as the first point if an "
     "essential decision is missing, or no_change if the task is already satisfied."

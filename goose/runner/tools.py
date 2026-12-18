@@ -157,7 +157,9 @@ class Workspace:
             from goose.runner.swarm import owner
 
             if owner(path, self.test_paths) != self.owner:
-                raise ToolError("This path is assigned to another swarm member.")
+                raise ToolError(
+                    "Another specialist owns this path. Do not retry. Finish only your assignment and return."
+                )
         if path not in self.changed and len(self.changed) >= MAX_FILES:
             raise ToolError(f"A candidate may change at most {MAX_FILES} files: {', '.join(self.changed)}.")
 

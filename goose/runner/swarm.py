@@ -131,7 +131,13 @@ class Team:
                 raise Refusal("Swarm editing deadline reached.")
             self.send(stage, "orchestrator", role, decision["points"], decision["paths"], attempt)
             space = self.sync(role)
+            scope = (
+                "Tests only. Leave all documentation and implementation to the implementer."
+                if role == "tester"
+                else "Implementation and documentation only. Leave tests to the tester."
+            )
             request = dict(work, assignment=decision, messages=self.messages[-8:], role=role)
+            request["task"] = f"Your assignment: {scope} Shared project goal for context: {work['task']}"
             result = model_stage(stage, "swarm/" + role, request, ask, session_result, workspace=space)
             if result["status"] == "needs_clarification":
                 return result

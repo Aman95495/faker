@@ -86,7 +86,10 @@ class OwnershipTests(unittest.TestCase):
             if stage == "swarm/coordinate":
                 target = "both" if packet["round"] == 1 else "implementer"
                 return dict(status="ok", target=target, points=["Fix the issue"], paths=[])
+            if stage == "swarm/tester":
+                self.assertIn("Tests only.", packet["task"])
             if stage == "swarm/implementer":
+                self.assertIn("Leave tests to the tester.", packet["task"])
                 self.assertTrue((spaces["implementer"].root / "tests/check.py").exists())
                 if packet["round"] == 2:
                     self.assertIn("full 1", packet["failed_checks"])

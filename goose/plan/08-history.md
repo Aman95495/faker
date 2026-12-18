@@ -91,3 +91,7 @@ In the private Faker exercise, the single-agent reviewer updated an existing dra
 ## Validate specialist assignments independently
 
 A hosted coordinator twice missed the exact first-point format. The coordinator now supplies a separate target field for tester, implementer or both. Invalid assignments cannot start an editing session.
+
+## Scope specialist completion to owned files
+
+The hosted tester passed its targeted check but kept trying to edit documentation. Ownership enforcement rejected those writes. Each session now receives its own assignment ahead of the shared goal and an explicit stop instruction on peer-owned paths.
