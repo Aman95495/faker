@@ -140,6 +140,19 @@ class PublisherTests(unittest.TestCase):
         self.assertEqual(api.call_count, 1)
 
     @patch("goose.runner.update.api")
+    @patch("goose.runner.update.snapshot")
+    def test_links_to_original_feedback(self, live, api):
+        live.return_value = self.info
+        for kind, anchor in (
+            ("discussion_r", "discussion_r42"),
+            ("issuecomment", "issuecomment-42"),
+            ("pullrequestreview", "pullrequestreview-42"),
+        ):
+            self.item["kind"] = kind
+            self.run_review()
+            self.assertIn(f"/pull/3#{anchor})", api.call_args.args[2]["body"])
+
+    @patch("goose.runner.update.api")
     @patch("goose.runner.update.graphql")
     @patch("goose.runner.update.snapshot")
     def test_lost_commit_response_rechecks_tree_before_reply(self, live, graphql, api):

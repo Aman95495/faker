@@ -89,8 +89,9 @@ def publish_review(tree, payload):
         if not item:
             continue
         root = int(item["root"])
-        link = f"{url}#{item['kind']}{root}"
         inline = item["kind"] == "discussion_r"
+        anchor = "discussion_r" if inline else item["kind"] + "-"
+        link = f"{url}#{anchor}{root}"
         endpoint = f"pulls/{number}/comments/{root}/replies" if inline else f"issues/{number}/comments"
         evidence = (
             f"[Verified commit](https://github.com/{repo}/commit/{head}) · All configured checks passed."

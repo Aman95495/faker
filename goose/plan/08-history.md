@@ -95,3 +95,7 @@ A hosted coordinator twice missed the exact first-point format. The coordinator 
 ## Scope specialist completion to owned files
 
 The hosted tester passed its targeted check but kept trying to edit documentation. Ownership enforcement rejected those writes. Each session now receives its own assignment ahead of the shared goal and an explicit stop instruction on peer-owned paths.
+
+## Link replies to their source
+
+Inline replies use discussion_r followed by the comment number. General comments and review summaries use issuecomment- and pullrequestreview- anchors, matching the URLs returned by GitHub.
