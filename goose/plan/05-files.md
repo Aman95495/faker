@@ -26,6 +26,8 @@ Paths below are relative to [goose/](../). The numbered documents and illustrati
 | [plan-review.md](../prompts/plan-review.md) | Approval or revision of the plan |
 | [edit.md](../prompts/edit.md) | Editor behavior, regression tests and cleanup |
 | [change-review.md](../prompts/change-review.md) | Review severity, consequences and verdicts |
+| [review/triage.md](../prompts/review/triage.md) | Classify a request or answer a question before editing. |
+| [review/answer.md](../prompts/review/answer.md) | Verify each requested fix against the combined diff. |
 | [repair.md](../prompts/repair.md) | Reproduction, diagnosis and correction |
 
 ## runner/ · Code running in Actions
@@ -33,6 +35,7 @@ Paths below are relative to [goose/](../). The numbered documents and illustrati
 | File | Responsibility |
 | --- | --- |
 | [__init__.py](../runner/__init__.py) | Runner package marker. |
+| [review.py](../runner/review.py) | Triage individual requests, test one combined update and prepare replies. |
 | [update.py](../runner/update.py) | Append tested changes with an expected head SHA and publish versioned replies. |
 | [feedback.py](../runner/feedback.py) | Read review threads, summaries and PR conversation with versioned reply receipts. |
 | [pipeline.py](../runner/pipeline.py) | Evidence selection, handoff validation, Docker checks, workspace lifecycle, attempts, checkpoints and candidate output. Start at `main()` then `pipeline()`. |
@@ -69,6 +72,7 @@ Keep both workflow copies identical to their templates. Existing VS Code tasks c
 | File | Coverage |
 | --- | --- |
 | [__init__.py](../tests/__init__.py) | Test package discovery. |
+| [test_review.py](../tests/test_review.py) | Mixed questions and changes, blocked checks and empty rounds. |
 | [test_feedback.py](../tests/test_feedback.py) | Pagination, reviewer filtering, edited feedback and duplicate prevention. |
 | [test_handoffs.py](../tests/test_handoffs.py) | Invalid responses, format correction and immediate safety stops. |
 | [test_harness.py](../tests/test_harness.py) | CLI adapters, prompt escaping, error handling and custom flows. |

@@ -300,6 +300,7 @@ class Checks:
     def __init__(self, tree, settings, temp):
         self.tree = tree
         self.settings = settings
+        self.setup_tree = tree
         self.temp = temp
         self.image = settings["image"]
         self.local_image = ""
@@ -312,7 +313,7 @@ class Checks:
             self.ready = True
             return
         source = self.temp / f"setup-source-{uuid.uuid4().hex}"
-        snapshot(self.tree, source)
+        snapshot(self.setup_tree, source)
         self.container = docker(
             "create",
             "--mount",

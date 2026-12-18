@@ -1,7 +1,7 @@
 """Model harness adapters.
 
-The pipeline only calls ``agent(stage, packet)`` and receives one parsed JSON object. An adapter runs one isolated,
-tool-less harness invocation per call. To add a harness, subclass Agent, implement run() and reply(),
+The pipeline calls ``agent(stage, packet, workspace=None)`` and receives one parsed JSON object.
+Only editing sessions receive the workspace tool server. To add a harness, subclass Agent, implement run() and reply(),
 register it in HARNESSES and add its install step to goose/install/goose.yml.
 """
 
