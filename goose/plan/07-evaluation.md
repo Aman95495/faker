@@ -1,21 +1,25 @@
-# 07 · Proposed rollout and evaluation
+# 07 · Rollout and evaluation
 
 The question is whether coordination improves the change a maintainer receives. Keep the case, base commit, acceptance checks and resource limits fixed while comparing approaches.
 
-## Implementation order
+## Implementation and evaluation checklist
 
 | Phase | Deliverable | Evidence required before moving on |
 | --- | --- | --- |
-| 1. Selection | Add mode parsing to the launcher and workflow, plus a proposed `goose/swarm.yml`. | Old commands, file input and old checkpoints still select single mode. Invalid combinations stop before dispatch. |
-| 2. Roles | Add role instructions under `prompts/swarm/` and a coordinator in `runner/swarm/orchestrator.py`. | Each role returns a validated finding. Ambiguity stops editing. |
-| 3. Memory and scheduling | Proposed `memory.py` and `scheduler.py` store scoped messages, dependencies, budgets and timing. | Reject stale messages and unauthorized assignments. Simulate provider waits, timeouts and budget exhaustion. |
-| 4. Editing | Proposed `integration.py` combines isolated changes against one base. | Conflicting paths fail safely. Enforce the combined six-file budget. Validate deterministic integration order. |
+| 1. Selection | Mode parsing in the launcher and workflow, plus `goose/swarm.yml`. | Old commands, file input and old checkpoints still select single mode. Invalid combinations stop before dispatch. |
+| 2. Roles | Role instructions in `prompts/swarm/` and coordinator in `runner/swarm.py`. | Each role returns a validated finding. Ambiguity stops editing. |
+| 3. Memory and scheduling | The Team class keeps scoped messages and schedules serial sessions with a deadline. | Reject stale messages and unauthorized assignments. Simulate provider waits, timeouts and budget exhaustion. |
+| 4. Editing | Team.integrated() combines isolated changes against one base. | Conflicting paths fail safely. Enforce the combined six-file budget. Validate deterministic integration order. |
 | 5. Verification | Route independent review and test failures back to owners. Reuse the trusted publisher. | Cover passing, failing, unsafe, empty and moved-base cases. A publication retry creates no duplicate draft. |
-| 6. Dashboard | Extend the viewer with role lanes and a sanitized activity feed. | Inspect a real run while active. Verify keyboard access, narrow screens, stopped states and reconnect behavior. |
-| 7. Hosted trial | Run one reproducible benign issue in the personal fork. | Compare the failing base case with the corrected candidate, inspect the actual draft and record human feedback. |
+| 6. Dashboard | Shared stage timeline with team handoffs. Separate role lanes remain future work. | Inspect a real run while active. Verify keyboard access, narrow screens, stopped states and reconnect behavior. |
+| 7. Hosted trial | Use public source and synthetic feedback in the private test repository. | Compare the failing base case with the corrected candidate, inspect the actual draft and record human feedback. |
 | 8. Comparison | Repeat the same task set with both modes and eligible models. | Publish measured results in this folder, including incomplete runs and limitations. |
 
-These paths are design suggestions. Keep the common workflow, test isolation and publisher shared. No proposed module is required to use the current runner.
+The two modes share the workflow, test isolation and publisher. These checks are evaluation goals. The hosted exercises used different tasks, so they do not measure whether a swarm beats one agent. Organization-specific policies and team permissions still require a trial in an approved organization repository.
+
+## What the private trial exposed
+
+The single-agent round updated documentation and answered three explicitly worded comments. The swarm combined documentation and a test into one draft. That first test proved repeatability but missed isolation, despite green tests. An unlabeled review identified the gap. Both full suites passed on the proposed repair, but a style check failed and the wrong owner received the repair. The publisher withheld the change. The next round changed the same branch, but its explanation overstated what the test proved. A reviewer then supplied a short example. Goose applied the three-instance comparison, ran the focused checks and both full suites, replied in-thread and left the thread unresolved. This verifies the manual feedback loop. It also shows why human review is necessary. See [history](08-history.md) for the routing, review and reporting fixes.
 
 ## A fair experiment
 

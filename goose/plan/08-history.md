@@ -115,3 +115,7 @@ Targeted pytest runs missed whitespace errors. The tester should run the configu
 ## Report failed review checks after replies
 
 A review round that exhausts checks sends its failure replies without updating the branch. It now surfaces the tests_failing job output so the existing final workflow step reports failure even when reply delivery succeeds.
+
+## Verify multiple private review rounds
+
+The same swarm draft received a follow-up commit and a later code suggestion. The final change advanced one instance and compared an independent second instance with an untouched reference. All three focused checks passed, the main suite passed 2,511 tests with 10 skips, and the override suite passed 8. The review thread stayed unresolved. Rechecking feedback returned no pending items. The deployment was personal and private with public Faker code and synthetic reviews.

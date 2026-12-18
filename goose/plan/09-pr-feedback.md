@@ -1,8 +1,12 @@
 # 09 · Follow-up on an existing pull request
 
-**Single-agent updates verified in a private test repository.** The developer supplies the intent, task and constraints. Goose opens a draft with the change, execution summary and test evidence. The developer reviews the diff and submits comments. In each follow-up round, Goose works on the same PR branch and **replies in each relevant GitHub review thread**. The developer can ask for further changes as often as needed.
+**Single-agent and swarm updates verified in a private test repository.** The developer supplies the intent, task and constraints. Goose opens a draft with the change, execution summary and test evidence. The developer reviews the diff and submits comments. In each follow-up round, Goose works on the same PR branch and **replies in each relevant GitHub review thread**. The developer can ask for further changes as often as needed.
 
 Goose leaves conversations open. A developer who can reply but cannot resolve threads can still participate in every round. An authorized human decides whether to resolve threads, approve, merge, close or continue the PR.
+
+## Which steps run?
+
+Goose assesses each eligible item first. Questions alone can receive replies without planning, editing or running tests. When any item needs a change, one combined task runs all seven planning stages, implementation, independent review and project checks. Even formatting changes take that path today. A shorter route for localized edits is a future option. The publisher replies on the same PR without resolving threads. Reviewers should check the actual diff even when a reply says the request was addressed.
 
 ## Reading ordinary reviews
 
