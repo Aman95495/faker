@@ -444,6 +444,7 @@ def model_stage(display, stage, packet, ask, validate, workspace=None):
     contract = SESSION_CONTRACT if workspace else HANDOFF_CONTRACT
     request = packet["task"] + "".join(f"\n\nClarification: {text}" for text in packet.get("clarifications", []))
     guidance = instructions + "\n" + contracts.rule(stage, packet["handoffs"])
+    contract += contracts.shape(stage, packet["handoffs"], packet.get("available", ()))
     if workspace and stage.startswith("swarm/"):
         contract = contract.replace(" and the focused checks pass", "")
     details = [

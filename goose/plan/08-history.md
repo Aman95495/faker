@@ -135,3 +135,7 @@ The local WebGL renderer builds the Goose characters from parametric surfaces. H
 - Replaced fixed swarm planning with manager-selected investigations. Removed peer workspace synchronization and interactive specialist test execution. Independent integration checks remain mandatory.
 - Added structured activity, readable prior handoffs and locally fetched publication previews. Checked recorded review events and synthetic single and swarm runs in Chrome at 1440 and 390 pixels.
 - Track the controlled trials in [the delivery checklist](10-delivery.md).
+
+### Response templates
+
+The short-ID bug run passed six planning stages but failed the final coverage contract. The manager trial also stopped on a missing or invalid target. Each built-in planning stage now supplies a concrete response template. Review templates enumerate exactly the required IDs. Manager choices always come from the allowed roles for that turn. The validator still checks each returned decision.

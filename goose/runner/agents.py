@@ -123,6 +123,7 @@ class Agent:
         contract = SESSION_CONTRACT if stage in SESSIONS else HANDOFF_CONTRACT
         if stage in ("swarm/implementer", "swarm/tester"):
             contract = contract.replace(" and the focused checks pass", "")
+        contract += contracts.shape(stage, packet.get("handoffs", {}), packet.get("available", ()))
         return f"{guidance.strip()} {contract} Output only the JSON object."
 
     def embedded(self, stage, packet, workspace=None):

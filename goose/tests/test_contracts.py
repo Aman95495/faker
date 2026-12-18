@@ -1,7 +1,7 @@
 import unittest
 
 from goose.runner.agents import InvalidAnswer
-from goose.runner.contracts import validate
+from goose.runner.contracts import shape, validate
 
 
 def accepted(stage, path):
@@ -16,6 +16,20 @@ def accepted(stage, path):
 
 
 class ContractTests(unittest.TestCase):
+    def test_routing_template_tracks_current_options(self):
+        contract = shape("swarm/manager", {}, ["plan"])
+        self.assertIn('"target": "plan"', contract)
+        self.assertNotIn("researcher", contract)
+        self.assertIn('"assignments"', shape("swarm/coordinate", {}))
+        self.assertIn('"intents"', shape("review/triage", {}))
+
+    def test_exact_review_template(self):
+        for count in range(2, 5):
+            template = shape("plan-review", {"goal-driven-execution": {"points": ["goal"] * count}})
+            for index in range(1, count + 1):
+                self.assertIn(f"R{index}:", template)
+            self.assertNotIn(f"R{count+1}:", template)
+
     def test_invalid_approvals(self):
         previous = {"goal-driven-execution": accepted("goal-driven-execution", "a")}
         for stage, points in [
