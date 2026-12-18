@@ -147,3 +147,7 @@ A hosted run returned a successful process status after the reviewer rejected al
 ### Context after real-task evaluation
 
 A worker duplicated an existing helper while its manager lacked the relevant sibling module. The runner now ranks focused counterparts and their referenced siblings within existing approved search hits. No role gets broader permissions. See [trial measurements](10-delivery.md) for the evidence and environment correction.
+
+### Readable tool refusals
+
+The feature trial exposed indistinguishable replacement and permission errors. Added fixed safe reason labels for future activity events. Existing event history cannot recover missing reasons.

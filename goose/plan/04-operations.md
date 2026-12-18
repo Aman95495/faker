@@ -49,3 +49,5 @@ Checkpoints exclude candidate files. Unsafe stops, setup failures and some late 
 ### Reading a run
 
 Open a stage, then expand an activity. Task, instructions, earlier decisions and cited paths appear separately. Review discussions show who wrote each message and preserve fenced code. Expand Structured data for the underlying fields. Tool actions show attempted changes. The publication stage can show a local preview of the published patch (up to six files and 4,000 characters each) after checking the commit. Use the PR for the complete diff. A preview may be absent on older runs. No patch is uploaded in progress events.
+
+Tool events show fixed refusal categories where available, including unmatched or ambiguous replacement text, assignment boundaries and exhausted test budgets. Unknown errors retain the generic refusal label. Error text containing excerpts stays out of the event.

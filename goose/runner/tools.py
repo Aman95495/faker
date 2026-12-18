@@ -301,9 +301,27 @@ class Workspace:
             raise ToolError(f"Invalid arguments for {name}. See its input schema.") from None
 
 
+def refusal_reason(message):
+    """Only fixed labels cross into events. Tool errors can include excerpts or arguments."""
+    for prefix, reason in (
+        ("old occurs 0 times in ", "text not found"),
+        ("old occurs ", "multiple matches"),
+        ("old must be ", "empty or unchanged replacement"),
+        ("Outside the assigned read set.", "read outside assignment"),
+        ("Another specialist owns", "write outside assignment"),
+        ("The test budget", "test budget exhausted"),
+        ("Only the runner can execute", "tests reserved for integration"),
+        ("A candidate may change", "file limit reached"),
+        ("Invalid arguments", "invalid tool arguments"),
+    ):
+        if message.startswith(prefix):
+            return "refused · " + reason
+    return "refused"
+
+
 def summary(name, arguments, result, failed):
     target = arguments.get("path") or arguments.get("pattern") or arguments.get("text") or ""
-    outcome = "refused" if failed else result.splitlines()[0][:160] if result else "done"
+    outcome = refusal_reason(result) if failed else result.splitlines()[0][:160] if result else "done"
     if name == "run_tests" and not failed:
         outcome = ", ".join(
             line.split(" (")[0] + ": " + line.rsplit(": ", 1)[-1]

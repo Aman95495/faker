@@ -190,6 +190,20 @@ class SessionLoopTests(unittest.TestCase):
             (result, outcome), _ = self.run_pipeline(ask, [fixed, fixed], [({"focused 1": "passed"}, {})])
         self.assertEqual((outcome, result["files"]), ("passed", fixed))
 
+    def test_refusals_show_categories_without_echoing_text(self):
+        from goose.runner.tools import summary
+
+        for error, label in [
+            ("old occurs 0 times in ", "text not found"),
+            ("old occurs 2 times in ", "multiple matches"),
+            ("Another specialist owns", "write outside assignment"),
+            ("The test budget", "test budget exhausted"),
+            ("unexpected", "refused"),
+        ]:
+            message = summary("replace_in_file", {}, error + " private text", True)
+            self.assertIn(label, message)
+            self.assertNotIn("private text", message)
+
     def test_unsafe_session_never_falls_through_to_review(self):
         from goose.runner.publish import Refusal
 
