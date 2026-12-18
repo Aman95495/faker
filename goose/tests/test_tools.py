@@ -190,6 +190,14 @@ class SessionLoopTests(unittest.TestCase):
             (result, outcome), _ = self.run_pipeline(ask, [fixed, fixed], [({"focused 1": "passed"}, {})])
         self.assertEqual((outcome, result["files"]), ("passed", fixed))
 
+    def test_unsafe_session_never_falls_through_to_review(self):
+        from goose.runner.publish import Refusal
+
+        ask = Mock(side_effect=PLAN + [dict(status="unsafe", points=["stop"])])
+        with self.assertRaises(Refusal):
+            self.run_pipeline(ask, [{"faker/a.py": "pass"}], [])
+        self.assertEqual(ask.call_count, len(PLAN) + 1)
+
     def test_session_question_stops_for_clarification(self):
         question = {"status": "needs_clarification", "points": ["Should f round?"]}
         ask = Mock(side_effect=PLAN + [question])

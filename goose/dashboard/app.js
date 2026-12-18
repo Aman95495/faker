@@ -945,19 +945,24 @@ function start() {
       if (!enabled) tab.title = "Unavailable for this run";
       tabs.append(tab);
     }
-    const status = model.live
-      ? data.status === "queued"
-        ? "Queued"
-        : "Live"
-      : model.question
-        ? "Needs input"
-        : data.conclusion === "success"
-          ? "Completed"
-          : cap(data.conclusion || "Stopped");
+    const exhausted = model.byId
+      .get("publish")
+      ?.events.some((e) => e.status === "skipped" && e.message === "no reviewed candidate after three attempts");
+    const status = exhausted
+      ? "No accepted change"
+      : model.live
+        ? data.status === "queued"
+          ? "Queued"
+          : "Live"
+        : model.question
+          ? "Needs input"
+          : data.conclusion === "success"
+            ? "Completed"
+            : cap(data.conclusion || "Stopped");
     $("status").textContent = status;
     $("status").className = model.live
       ? "active"
-      : data.conclusion === "success" && !model.question
+      : data.conclusion === "success" && !model.question && !exhausted
         ? "succeeded"
         : "failed";
     $("stats").textContent = model.attempts

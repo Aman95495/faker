@@ -505,6 +505,10 @@ def model_stage(display, stage, packet, ask, validate, workspace=None):
 
 def session_result(result):
     """An agent session's final message. The files it left are the candidate, so only the status matters here."""
+    if isinstance(result, dict) and (
+        result.get("status") == "unsafe" or SECRET.search(json.dumps(result, ensure_ascii=False))
+    ):
+        raise Refusal("Unsafe editing session response.")
     if not isinstance(result, dict) or result.get("status") not in ("ok", "needs_clarification", "no_change"):
         raise InvalidAnswer("The session must finish with status ok, needs_clarification or no_change.")
     points = result.get("points")
@@ -883,6 +887,8 @@ def main():
     if result is None:
         emit("publish", "skipped", outcome)
     log("outcome", outcome)
+    if outcome == "no reviewed candidate after three attempts":
+        raise Refusal(outcome)
 
 
 if __name__ == "__main__":

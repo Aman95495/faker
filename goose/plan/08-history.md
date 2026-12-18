@@ -139,3 +139,7 @@ The local WebGL renderer builds the Goose characters from parametric surfaces. H
 ### Response templates
 
 The short-ID bug run passed six planning stages but failed the final coverage contract. The manager trial also stopped on a missing or invalid target. Each built-in planning stage now supplies a concrete response template. Review templates enumerate exactly the required IDs. Manager choices always come from the allowed roles for that turn. The validator still checks each returned decision.
+
+### Exhausted attempts
+
+A hosted run returned a successful process status after the reviewer rejected all three candidates. The runner now exits unsuccessfully on exhaustion. Older events with that outcome show “No accepted change” in the updated dashboard. Explicit unsafe session responses stop before review.

@@ -446,7 +446,17 @@ def follow(url):
                     print(f"Goose PR: https://github.com/{data['repo']}/pull/{data['review']}", flush=True)
                 if data["draft"]:
                     print(f"Goose draft: {data['draft']}", flush=True)
-                print(f"Goose outcome: {data['conclusion']}", flush=True)
+                reason = next(
+                    (
+                        e["message"]
+                        for e in reversed(data["events"])
+                        if e["stage"] == "publish" and e["status"] == "skipped"
+                    ),
+                    None,
+                )
+                print(f"Goose outcome: {reason or data['conclusion']}", flush=True)
+                if reason == "no reviewed candidate after three attempts":
+                    return 1
                 if data["conclusion"] != "success":
                     return 1
                 return 0 if data["draft"] else 3
