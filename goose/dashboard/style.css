@@ -946,3 +946,22 @@ footer span {
   background: radial-gradient(circle at 30% 23%, white 8%, transparent 20%, #3ce8b042 75%);
   box-shadow: 0 0 8px #51efb972;
 }
+.bird {
+  position: relative;
+}
+.bird canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.bird.rigged {
+  background: none;
+  animation: none !important;
+}
+.agent .bird:has(canvas) {
+  aspect-ratio: 1;
+  min-width: 0;
+}

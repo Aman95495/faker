@@ -323,6 +323,7 @@ def serve(repo, run, task, handshake):
         prefix: ("text/html; charset=utf-8", page()),
         prefix + "agents.png": ("image/png", (HERE / "agents.png").read_bytes()),
         prefix + "style.css": ("text/css; charset=utf-8", (HERE / "style.css").read_bytes()),
+        prefix + "mascots.js": ("text/javascript; charset=utf-8", (HERE / "mascots.js").read_bytes()),
         prefix + "app.js": ("text/javascript; charset=utf-8", (HERE / "app.js").read_bytes()),
     }
 

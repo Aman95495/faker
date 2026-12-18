@@ -129,3 +129,15 @@ assert.equal(team.tools[0].role, "tester");
 assert.equal(G.team(manifest, live, G.derive(manifest, live)).swarm, false);
 run.status = "completed";
 assert.equal(G.team(manifest, run, G.derive(manifest, run)).active, null);
+
+const rig = readFileSync(new URL("../dashboard/mascots.js", import.meta.url), "utf8");
+const rigContext = {};
+runInNewContext(rig + "\nglobalThis.rig = Mascots;", rigContext);
+for (let i = 0; i < 9; i++) {
+  const pose = (action, x = 0) => rigContext.rig.character(i, 2, 1, action, x, 0, true).flat();
+  const rest = pose(1);
+  assert.ok(rest.length > 0 && rest.length % 18 === 0);
+  assert.ok(rest.every(Number.isFinite));
+  assert.notDeepEqual(rest, pose(0.45));
+  assert.notDeepEqual(rest, pose(1, 1));
+}

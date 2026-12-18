@@ -57,7 +57,8 @@ Paths below are relative to [goose/](../). The numbered documents and illustrati
 | [index.html](../dashboard/index.html) | Provide the dashboard shell and accessible controls. |
 | [app.js](../dashboard/app.js) | Render run stages, specialist handoffs, animated reactions and review conversations. |
 | [style.css](../dashboard/style.css) | Responsive layout, focus, state indicators and reduced-motion rules. |
-| [agents.png](../dashboard/agents.png) | Nine mascot poses in a three-by-three local sprite sheet. |
+| [mascots.js](../dashboard/mascots.js) | Local WebGL 2 geometry, joint animation, pointer tracking and shared renderer. |
+| [agents.png](../dashboard/agents.png) | Nine fallback poses for reduced motion, unsupported graphics and small icons. |
 
 ## install/ · Templates and their installed copies
 

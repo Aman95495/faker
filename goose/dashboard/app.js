@@ -241,15 +241,16 @@ function start() {
       .getAnimations()
       .filter((a) => a.id === "gesture")
       .forEach((a) => a.cancel());
-    sprite.animate(
-      [
-        { transform: "none" },
-        { transform: "perspective(450px) translateY(" + (click ? "-13%" : "-6%") + ") " + poses[i][0] },
-        { transform: "perspective(450px) " + poses[i][1] },
-        { transform: "none" },
-      ],
-      { id: "gesture", duration: click ? 640 : 490, easing: "ease-in-out" },
-    );
+    if (!Mascots.gesture(node, click))
+      sprite.animate(
+        [
+          { transform: "none" },
+          { transform: "perspective(450px) translateY(" + (click ? "-13%" : "-6%") + ") " + poses[i][0] },
+          { transform: "perspective(450px) " + poses[i][1] },
+          { transform: "none" },
+        ],
+        { id: "gesture", duration: click ? 640 : 490, easing: "ease-in-out" },
+      );
     const rect = sprite.getBoundingClientRect();
     const n = click ? 6 : 3;
     for (let j = 0; j < n; j++) {
@@ -865,6 +866,7 @@ function start() {
     main.className = current;
     main.replaceChildren();
     ({ stages: execution, swarm, reviews })[current]();
+    Mascots.mount();
     if (previous === current && !interaction) {
       for (const d of main.querySelectorAll("details"))
         if (opened.has(d.firstChild.textContent)) d.open = opened.get(d.firstChild.textContent);
@@ -900,6 +902,7 @@ function start() {
         .getAnimations()
         .filter((a) => a.id === "gesture" || a.effect?.target?.classList.contains("spark"))
         .forEach((a) => a.cancel());
+    Mascots.resume();
     $("motion").setAttribute("aria-pressed", paused);
     $("motion").textContent = paused ? "Resume motion" : "Pause motion";
   };

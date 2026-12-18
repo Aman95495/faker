@@ -123,3 +123,7 @@ The same swarm draft received a follow-up commit and a later code suggestion. Th
 ## Separate execution, swarm and PR review views
 
 Replaced the metro map with a chronological stage view, six-role swarm canvas and review inspector. Added locally served mascot artwork, hover and click reactions, keyboard controls and reduced motion. The viewer waits for progress batches before reporting completion and reads verified review patches locally. Setup checks role assignments and required prompts. Browser checks used recorded run events and simulated states, including missing data and early failure.
+
+## Give the mascots independent 3D movement
+
+The local WebGL renderer builds the Goose characters from parametric surfaces. Head, beak, eyes, wings and props move separately, with a smile on selection. No external 3D library, hosted assets or credentials are required. The viewer retains the lightweight image fallback and motion controls.
