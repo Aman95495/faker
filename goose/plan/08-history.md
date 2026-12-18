@@ -87,3 +87,7 @@ Distinguish explanation, indirect changes, suggested approaches, verification an
 ## Verify the same-branch review path
 
 In the private Faker exercise, the single-agent reviewer updated an existing draft after project checks and posted one inline reply and two linked replies. Those comments included explicit instructions. The publication label now covers updates and replies as well as new drafts.
+
+## Validate specialist assignments independently
+
+A hosted coordinator twice missed the exact first-point format. The coordinator now supplies a separate target field for tester, implementer or both. Invalid assignments cannot start an editing session.

@@ -19,6 +19,17 @@ class OwnershipTests(unittest.TestCase):
         self.checks = Mock(tree=self.tree)
         self.team = Team(self.checks, {"edit": ["tests/**/*.py", "faker/**/*.py"]})
 
+    def test_assignment_cannot_be_guessed_from_prose(self):
+        packet = dict(task="Test", evidence={}, handoffs={})
+        from goose.runner.agents import MalformedObservations
+
+        for target in (None, "admin", ["tester"]):
+            ask = Mock(return_value=dict(status="ok", target=target, points=["both"], paths=[]))
+            with self.assertRaises(MalformedObservations):
+                self.team.execute("edit", packet, ask, 1)
+            self.assertEqual(ask.call_count, 2)
+        self.checks.workspace.assert_not_called()
+
     def test_tools_reject_cross_role_writes(self):
         for role, blocked in (("tester", "faker/code.py"), ("implementer", "tests/test_example.py")):
             space = Workspace(dict(root=self.root, state=self.root / "state", owner=role, stage="edit", image="image"))
@@ -74,7 +85,7 @@ class OwnershipTests(unittest.TestCase):
             calls.append(stage)
             if stage == "swarm/coordinate":
                 target = "both" if packet["round"] == 1 else "implementer"
-                return dict(status="ok", points=[target, "Fix the issue"], paths=[])
+                return dict(status="ok", target=target, points=["Fix the issue"], paths=[])
             if stage == "swarm/implementer":
                 self.assertTrue((spaces["implementer"].root / "tests/check.py").exists())
                 if packet["round"] == 2:

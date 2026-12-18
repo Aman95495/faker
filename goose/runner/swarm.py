@@ -3,7 +3,7 @@
 import json
 import time
 
-from goose.runner.progress import GOOSE, PLAN_STAGES, emit
+from goose.runner.progress import GOOSE, PLAN_STAGES, SECRET, emit
 from goose.runner.publish import Refusal, allowed_path, matches
 
 
@@ -106,9 +106,16 @@ class Team:
         from goose.runner.pipeline import handoff, model_stage, session_result
 
         def route(reply):
-            decision = handoff(reply, packet["evidence"])
-            if decision["status"] == "ok" and decision["points"][0] not in ("tester", "implementer", "both"):
-                raise MalformedObservations("First point must be tester, implementer or both.")
+            if not isinstance(reply, dict) or reply.get("status") != "ok":
+                return handoff(reply, packet["evidence"])
+            data = reply.copy()
+            target = data.pop("target", None)
+            decision = handoff(data, packet["evidence"])
+            if SECRET.search(json.dumps(target, ensure_ascii=False)):
+                raise Refusal("Unsafe assignment.")
+            if target not in ("tester", "implementer", "both"):
+                raise MalformedObservations("Set the top-level target field to tester, implementer or both.")
+            decision["target"] = target
             return decision
 
         if time.monotonic() >= self.deadline:
@@ -117,7 +124,7 @@ class Team:
         decision = model_stage(stage, "swarm/coordinate", work, ask, route)
         if decision["status"] != "ok":
             return decision
-        target = decision["points"][0]
+        target = decision["target"]
         roles = ["tester", "implementer"] if target == "both" else [target]
         for role in roles:
             if time.monotonic() >= self.deadline:
@@ -134,4 +141,4 @@ class Team:
             self.send(stage, role, recipient, notes, sorted(files), attempt)
         files, _ = self.integrated()
         emit(stage, "active", f"Integrated {len(files)} files from isolated workspaces")
-        return {"status": "ok" if files else result["status"], "points": decision["points"][1:]}
+        return {"status": "ok" if files else result["status"], "points": decision["points"]}
