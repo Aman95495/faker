@@ -4,7 +4,7 @@ set -euo pipefail
 usage() {
   cat >&2 <<'EOF'
 Usage:
-  bash goose/run.sh "task text"
+  bash goose/run.sh [--single | --swarm] "task text"
   bash goose/run.sh -f TASK.md [-f MORE.md ...] ["extra instructions"]
   bash goose/run.sh --files "TASK.md MORE.md"
   bash goose/run.sh --resume RUN_ID ["answer or guidance"] [-f ANSWER.md ...]
@@ -15,9 +15,10 @@ EOF
   exit 2
 }
 
-files=() text='' resume='' have_text=false
+files=() text='' resume='' mode='' have_text=false
 while (($#)); do
   case $1 in
+    --single | --swarm) [[ -z $mode ]] || usage; mode=${1#--}; shift ;;
     -f | --file) (($# >= 2)) || usage; files+=("$2"); shift 2 ;;
     --files) (($# >= 2)) || usage; read -ra listed <<<"$2"; files+=(${listed[@]+"${listed[@]}"}); shift 2 ;;
     -r | --resume) (($# >= 2)) || usage; resume=$2; shift 2 ;;
@@ -27,6 +28,7 @@ while (($#)); do
   esac
 done
 [[ -z $resume || $resume =~ ^[1-9][0-9]*$ ]] || { echo 'Resume needs a numeric GitHub run ID.' >&2; exit 2; }
+[[ -z $resume || -z $mode ]] || { echo 'Resume inherits the original workflow mode.' >&2; exit 2; }
 for file in "${files[@]+"${files[@]}"}"; do
   [[ -f $file && -r $file ]] || { echo "Cannot read task file: $file" >&2; exit 2; }
   content=$(<"$file")
@@ -69,9 +71,9 @@ if [[ -n $resume ]]; then
   display="Resume of run $resume${text:+: $text}"
   echo "Resuming Goose run $resume on $repo ($ref)."
 else
-  inputs+=(-f "inputs[task]=$text")
+  inputs+=(-f "inputs[task]=$text" -f "inputs[mode]=${mode:-single}")
   display=$text
-  echo "Dispatching Goose on $repo ($ref)."
+  echo "Dispatching Goose (${mode:-single}) on $repo ($ref)."
 fi
 run=$(gh api --hostname github.com --method POST "repos/$repo/actions/workflows/$workflow/dispatches" \
   -H 'X-GitHub-Api-Version: 2026-03-10' "${inputs[@]}" --jq '.workflow_run_id')

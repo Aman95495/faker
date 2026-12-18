@@ -102,3 +102,7 @@ cmp goose/install/goose-tests.yml .github/workflows/goose-tests.yml
 ### Swarm phase 2 · Coordination
 
 [coordinate.md](../prompts/swarm/coordinate.md) assigns owners. [tester.md](../prompts/swarm/tester.md) guides regression work. [implementer.md](../prompts/swarm/implementer.md) guides production edits.
+
+### Swarm phase 3 · Dispatch
+
+[test_launcher.py](../tests/test_launcher.py) exercises the real launcher using temporary Git and GitHub stand-ins.

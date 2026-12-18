@@ -1,6 +1,6 @@
 # Goose project guide
 
-Goose takes a public maintenance request, works on a temporary copy of the project in GitHub Actions, and gives a developer a draft pull request to review when the result qualifies. The current runner uses one editing workspace. A coordinated swarm is the next proposed experiment.
+Goose takes a public maintenance request, works on a temporary copy of the project in GitHub Actions, and gives a developer a draft pull request to review when the result qualifies. The current runner uses one editing workspace. The optional swarm coordinates separate test and implementation workspaces.
 
 ![How a task travels from a local terminal through Actions and back to a human reviewer](01-system.svg)
 

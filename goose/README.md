@@ -6,6 +6,7 @@ Run from the repository root in any Bash terminal, including VS Code.
 
 ```sh
 bash goose/run.sh 'Describe one public, benign maintenance task'
+bash goose/run.sh --swarm 'Coordinate a regression test and behavior fix'
 bash goose/run.sh -f docs/task.md                   # the file is the task
 bash goose/run.sh -f spec.md -f notes.md 'Extra'    # text first, then each file as an attachment
 bash goose/run.sh --files 'spec.md notes.md'        # space-separated list, used by the VS Code task

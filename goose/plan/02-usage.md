@@ -50,6 +50,10 @@ Inline text comes first. Without it the first file supplies the task. Later file
 
 In VS Code select **Terminal → Run Task**. Choose **Goose: run a task**, **Goose: run the open file as a task**, **Goose: run task files** or **Goose: resume a stopped run**. Save the current file first. These tasks call the same launcher.
 
+## Choose the execution strategy
+
+Use `--single` or omit the flag for the existing workflow. Use `bash goose/run.sh --swarm -f task.md` for coordinated specialists. Resume inherits the checkpoint mode. For another project, set the tester’s file patterns and planning roles in [swarm.yml](../swarm.yml).
+
 ## Follow the result
 
 Open the local dashboard URL printed by the command. Save the GitHub run link for later. Inspect any draft’s base commit, file diff, check outcomes and attempt history. A draft marked **Tests failing** needs more work. The runner never approves or merges it.

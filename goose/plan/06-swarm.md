@@ -1,6 +1,6 @@
 # 06 · Proposed coordinated swarm
 
-**Design only.** Today the command accepts a task, files or a resume ID. The flags below are proposed. The goal is to compare one editing workflow with several cooperating specialists while keeping the same publication controls.
+**Implemented locally, pending hosted verification.** Specialists use sequential sessions with shared pacing. Concurrent calls and different models per role remain future experiments. The goal is to compare one editing workflow with several cooperating specialists while keeping the same publication controls.
 
 ![Proposed orchestrator, specialist branches, integrated review and repair route](06-coordination.svg)
 
@@ -10,7 +10,7 @@
 # Available today and retained as the default
 bash goose/run.sh 'Fix the reported behavior and add a regression test.'
 
-# Proposed explicit choices
+# Explicit choices
 bash goose/run.sh --single 'Fix the reported behavior and add a regression test.'
 bash goose/run.sh --swarm 'Fix the reported behavior and add a regression test.'
 ```

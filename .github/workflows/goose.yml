@@ -4,6 +4,11 @@ run-name: ${{ inputs.resume && format('Goose resume of run {0}', inputs.resume) 
 'on':
   workflow_dispatch:
     inputs:
+      mode:
+        description: Execution strategy (resume inherits the saved mode)
+        type: choice
+        options: [single, swarm]
+        default: single
       task:
         description: Public benign maintenance task (leave empty when resuming)
         type: string
@@ -109,6 +114,7 @@ jobs:
         with:
           phase: work
         env:
+          GOOSE_MODE: ${{ inputs.mode }}
           GOOSE_TASK: ${{ inputs.task }}
           GOOSE_ANSWER: ${{ inputs.answer }}
           GOOSE_RESUME: ${{ inputs.resume && format('{0}/goose-resume/goose-checkpoint.json', runner.temp) || '' }}

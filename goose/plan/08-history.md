@@ -51,3 +51,7 @@ Independent temporary checkouts share validated peer changes. The editor tools a
 ## Swarm phase 2 · Coordination
 
 The configured planning roles exchange bounded messages. The coordinator selects tester, implementer or both. A local simulated run exercised both writers, then routed a failing check to one owner and verified the combined candidate. Model sessions run sequentially under shared pacing.
+
+## Swarm phase 3 · Dispatch
+
+Added explicit modes with single as the default and checkpoint inheritance. Fixture tests exercised Bash dispatch with files, spaces, shell metacharacters and contradictory flags.
