@@ -81,6 +81,16 @@ def matches(path, patterns):
     )
 
 
+def check_visibility(private, agent):
+    if not private:
+        return
+    identity = "/".join(agent[field] for field in ("harness", "provider", "model", "key_env"))
+    if os.environ.get("GOOSE_PRIVATE_ENABLED") != "true" or os.environ.get("GOOSE_PRIVATE_AGENT") != identity:
+        raise Refusal("Private execution requires opt-in and a matching approved model configuration.")
+    if os.environ.get("GITHUB_REF") != "refs/heads/" + os.environ.get("GOOSE_DEFAULT_BRANCH", ""):
+        raise Refusal("Private execution requires the trusted default branch.")
+
+
 def config():
     try:
         value = json.loads((GOOSE / "project.yml").read_text(encoding="utf-8"))
@@ -136,6 +146,7 @@ def config():
                     raise ValueError
     except (AttributeError, OSError, TypeError, ValueError) as exc:
         raise Refusal("Invalid goose/project.yml. See the configuration schema in goose/README.md.") from exc
+    check_visibility(os.environ.get("GOOSE_PRIVATE") == "true", value["agent"])
     return value
 
 
@@ -275,8 +286,10 @@ def publish(tree, data, failed):
         raise Refusal("Invalid GitHub run identity.")
     root = f"repos/{repository}"
     repo = api(root)
-    if repo["private"] or repo["full_name"].lower() != repository.lower():
-        raise Refusal("Publishing is restricted to the dispatched public repository.")
+    if repo["private"]:
+        check_visibility(True, config()["agent"])
+    if repo["full_name"].lower() != repository.lower():
+        raise Refusal("Publishing is restricted to the dispatched repository.")
     default = repo["default_branch"]
     branch = f"goose/run-{run}"
     if default.startswith("goose/run-"):

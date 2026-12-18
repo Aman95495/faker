@@ -23,7 +23,7 @@ The launcher uses the current branch's pushed runner and watches its exact GitHu
 
 Everything Goose needs lives in `goose/`. To move it to another repository:
 
-1. Copy the whole `goose/` folder into a **public** GitHub.com repository that you control. Both the workflow and the publisher refuse private repositories, because progress, checkpoints and candidates are published as public artifacts.
+1. Copy the whole `goose/` folder into a repository you control. Private repositories require [explicit opt-in, an approved agent and a separate key](plan/02-usage.md#private-organization-setup).
 2. Edit the per-repository files. These are the only files you are expected to change:
 
    | File | Change it for each repo? | What it controls |
@@ -34,7 +34,7 @@ Everything Goose needs lives in `goose/`. To move it to another repository:
    | `install/goose.yml` | Only to pin a different harness version | The Actions workflow; `setup.sh` copies it to `.github/workflows/` |
 
 3. Run `bash goose/setup.sh`. It validates `project.yml` and `flow.yml`. It installs `install/goose.yml` and `install/goose-tests.yml` into `.github/workflows/`, and `install/vscode-tasks.json` as `.vscode/tasks.json` if that file does not exist yet. It never overwrites a workflow that differs; review the difference and copy it explicitly. Commit `goose/` and the installed files, then merge to the default branch. GitHub registers a manual workflow only from the default branch.
-4. Add the repository Actions secret `GOOSE_MODEL_API_KEY` with the API key of the configured provider. In **Settings → Actions → General**, allow GitHub Actions to create pull requests. Only the publish job gets write access, which it uses to publish the tested files on a run branch and open a draft.
+4. For public repositories add the repository Actions secret `GOOSE_MODEL_API_KEY` with the API key of the configured provider. In **Settings → Actions → General**, allow GitHub Actions to create pull requests. Only the publish job gets write access, which it uses to publish the tested files on a run branch and open a draft.
 5. On the machine that dispatches tasks, install Git, Bash, Python 3 and the GitHub CLI (`gh auth login`). VS Code is optional.
 
 Outside `goose/`, check two repo-specific things:
@@ -153,7 +153,7 @@ The stages follow a blueprint like the one Stripe describes for its Minions agen
 
 Each run has a unique branch and reruns reuse any draft already created for that run. Tests run without provider credentials or GitHub write access. A fresh publisher checks the candidate digest and scope, applies it as data and never executes it. Review the draft and its exact tested SHA before merging. A repo that requires human approval should enforce it through GitHub's branch protection or rulesets.
 
-Use only public, non-sensitive task text and evidence. Check your provider's data terms. With the default free Gemini tier, Google's terms allow some free-tier inputs and outputs to be reviewed or used to improve products. Gemini 3.1 Flash-Lite is available free of charge on the free tier, with limits shared by project. Separate runs can overlap, so concurrent tasks can hit quotas. See [Gemini pricing](https://aistudio.google.com/docs/pricing#gemini-3.1-flash-lite), [rate limits](https://aistudio.google.com/docs/rate-limits) and [terms](https://aistudio.google.com/docs/terms).
+Use only content approved for the configured provider. Check your provider's data terms. With the default free Gemini tier, Google's terms allow some free-tier inputs and outputs to be reviewed or used to improve products. Gemini 3.1 Flash-Lite is available free of charge on the free tier, with limits shared by project. Separate runs can overlap, so concurrent tasks can hit quotas. See [Gemini pricing](https://aistudio.google.com/docs/pricing#gemini-3.1-flash-lite), [rate limits](https://aistudio.google.com/docs/rate-limits) and [terms](https://aistudio.google.com/docs/terms).
 
 ## Run dashboard
 
@@ -161,7 +161,7 @@ The same task command prints one dashboard URL on `127.0.0.1`. Open it in a brow
 
 GitHub Actions uploads small, immutable batches of stage events while the job runs. The local viewer reads those batches through the existing authenticated GitHub CLI. Its progress is typically a few seconds behind the runner. A missing batch or a run that stops before the first stage is shown explicitly. The terminal prints stage updates and the outcome. If the viewer is unavailable, the launcher falls back to GitHub Actions and extracts a summary from the logs.
 
-Progress artifacts contain bounded task text, public excerpts, validated observations, tool activity and redacted check results. A separate candidate artifact contains the proposed files for publication. The dashboard never needs the API key, GitHub token, raw rejected responses or candidate source patches. Submit only public, non-sensitive tasks. The publisher independently verifies the tested candidate and any existing run branch and draft before treating a retried publication as successful.
+Progress artifacts contain bounded task text, public excerpts, validated observations, tool activity and redacted check results. A separate candidate artifact contains the proposed files for publication. The dashboard never needs the API key, GitHub token, raw rejected responses or candidate source patches. Keep credentials out of tasks. The publisher independently verifies the tested candidate and any existing run branch and draft before treating a retried publication as successful.
 
 ## Retries and repairs
 

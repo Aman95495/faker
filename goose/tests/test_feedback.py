@@ -148,3 +148,22 @@ class PublisherTests(unittest.TestCase):
         api.side_effect = [commit, dict(truncated=False, tree=[])]
         with self.assertRaises(Refusal):
             self.run_review()
+
+class PrivatePolicy(unittest.TestCase):
+    def test_private_execution_requires_approved_settings_and_default_branch(self):
+        import os
+        from goose.runner.publish import check_visibility
+
+        agent = dict(harness="goose", provider="example", model="internal", key_env="MODEL_KEY")
+        with patch.dict(os.environ, GITHUB_REF="refs/heads/main", GOOSE_DEFAULT_BRANCH="main",
+                        GOOSE_PRIVATE_ENABLED="", GOOSE_PRIVATE_AGENT=""):
+            check_visibility(False, agent)
+            with self.assertRaises(Refusal):
+                check_visibility(True, agent)
+            os.environ.update(GOOSE_PRIVATE_ENABLED="true", GOOSE_PRIVATE_AGENT="goose/example/internal/MODEL_KEY")
+            check_visibility(True, agent)
+            with self.assertRaises(Refusal):
+                check_visibility(True, dict(agent, model="other"))
+            os.environ["GITHUB_REF"] = "refs/heads/untrusted"
+            with self.assertRaises(Refusal):
+                check_visibility(True, agent)

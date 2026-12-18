@@ -15,7 +15,7 @@ Confirm that origin is your intended public fork. The current branch must be pus
 
 ## Install in a different project
 
-1. Use a public GitHub.com repository you control. Install Git, Bash, Python 3 and GitHub CLI locally. Sign in with `gh auth login` if necessary. GitHub hosts the model CLI and Docker checks.
+1. Use a GitHub.com repository you control. For private projects complete the private setup below. Install Git, Bash, Python 3 and GitHub CLI locally. Sign in with `gh auth login` if necessary. GitHub hosts the model CLI and Docker checks.
 2. Copy the entire `goose/` directory to the repository root. Review [project.yml](../project.yml) and replace Faker’s settings using the table below. Both configuration files use JSON syntax inside YAML files.
 3. Run `bash goose/setup.sh`. It validates the configuration, installs two workflows and adds VS Code tasks when absent. Matching files are accepted. Review conflicting workflow files manually. Merge optional tasks into any existing task list yourself. Inspect the working tree if setup stops partway.
 4. Review and commit the folder and installed files. Register the workflow by merging it into the default branch. Check packaging exclusions and test discovery for the destination project.
@@ -29,6 +29,15 @@ Confirm that origin is your intended public fork. The current branch must be pus
 | `image` and `setup` | Trusted Linux environment and dependency installation arguments. Setup has network access. |
 | `targeted` | Optional command prefix accepting test paths or selectors. |
 | `focused` and `full` | Lists of argument arrays for mandatory verification. Use literal arguments, with no shell expansion. |
+
+## Private organization setup
+
+Private execution is disabled by default. Install reviewed code on the default branch and dispatch from that branch. In Settings → Secrets and variables → Actions, set both repository variables:
+
+- `GOOSE_PRIVATE_ENABLED` to `true` after organization approval.
+- `GOOSE_PRIVATE_AGENT` to the exact slash-separated `harness/provider/model/key_env` from your approved project configuration.
+
+Set a separate Actions secret `GOOSE_PRIVATE_MODEL_API_KEY`. A missing private key fails closed. The public model keys are excluded. The approved provider will receive selected code, tasks, comments and tool results. Repository readers can see run artifacts and logs. Confirm provider data handling and the organization’s Actions allowance before enabling. Restrict workflow edits and secret access to trusted maintainers. For both repository types, review instructions require push access, including access inherited through teams.
 
 ## Submit one request
 

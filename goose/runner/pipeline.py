@@ -389,7 +389,7 @@ def model_stage(display, stage, packet, ask, validate, workspace=None):
     details = [("Task and stage instructions", request + "\n\n" + instructions + "\n\n" + contract)]
     if stage == PLAN_STAGES[0]:
         excerpts = "\n\n".join(f"{path}\n{text}" for path, text in packet["evidence"].items())
-        details.append(("Public repository excerpts", excerpts))
+        details.append(("Repository excerpts", excerpts))
     else:
         details.append(("Context paths", "\n".join(packet["evidence"])))
         if packet["handoffs"]:
@@ -451,7 +451,7 @@ def finish_handoff(stage, result):
 def restore(saved, evidence):
     """Return the still-valid planning prefix and earlier edit feedback from a checkpoint.
 
-    Checkpoints never hold candidate files (they are public artifacts), so a resumed run edits from its own base.
+    Checkpoints never hold candidate files (artifacts are visible to repository readers), so a resumed run edits from its own base.
     A handoff that no longer validates against this run's evidence ends the restored prefix.
     """
     handoffs = {}
@@ -488,7 +488,7 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
     """Plan, edit, review and verify. `saved` is a validated checkpoint; `state` collects the next checkpoint."""
     saved = saved or {}
     state = {} if state is None else state
-    emit(PLAN_STAGES[0], "active", "Collecting public repository context")
+    emit(PLAN_STAGES[0], "active", "Collecting repository context")
     try:
         evidence, terms = context(tree, task, settings)
     except (OSError, Refusal) as error:

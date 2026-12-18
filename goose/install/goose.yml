@@ -28,6 +28,12 @@ run-name: ${{ inputs.resume && format('Goose resume of run {0}', inputs.resume) 
 permissions:
   contents: read
 
+env:
+  GOOSE_PRIVATE: ${{ github.event.repository.private }}
+  GOOSE_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+  GOOSE_PRIVATE_ENABLED: ${{ vars.GOOSE_PRIVATE_ENABLED }}
+  GOOSE_PRIVATE_AGENT: ${{ vars.GOOSE_PRIVATE_AGENT }}
+
 jobs:
   work:
     name: Plan, edit, review and test
@@ -53,7 +59,10 @@ jobs:
           RESUME: ${{ inputs.resume }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          [[ "$PRIVATE_REPO" == false ]] || { echo 'Goose error: this runner accepts only public repositories'; exit 1; }
+          if [[ "$PRIVATE_REPO" != false ]]; then
+            [[ "$GOOSE_PRIVATE_ENABLED" == true && "$GITHUB_REF" == "refs/heads/$GOOSE_DEFAULT_BRANCH" ]] ||
+              { echo 'Private execution requires opt-in on the default branch.'; exit 1; }
+          fi
           [[ -z "$EXPECTED_RUNNER" || "$EXPECTED_RUNNER" == "$GITHUB_SHA" ]] ||
             { echo 'Goose error: the dispatch branch moved before checkout'; exit 1; }
           if [[ -n "$REVIEW_NUMBER" ]]; then
@@ -136,7 +145,7 @@ jobs:
           GOOSE_ANSWER: ${{ inputs.answer }}
           GOOSE_RESUME: ${{ inputs.resume && format('{0}/goose-resume/goose-checkpoint.json', runner.temp) || '' }}
           # GOOSE_GEMINI_FREE_API_KEY is the secret's earlier name, kept as a fallback.
-          GOOSE_MODEL_API_KEY: ${{ secrets.GOOSE_MODEL_API_KEY || secrets.GOOSE_GEMINI_FREE_API_KEY }}
+          GOOSE_MODEL_API_KEY: ${{ (github.event.repository.private && secrets.GOOSE_PRIVATE_MODEL_API_KEY) || (!github.event.repository.private && (secrets.GOOSE_MODEL_API_KEY || secrets.GOOSE_GEMINI_FREE_API_KEY)) || '' }}
       - name: Upload tested candidate
         if: steps.pipeline.outputs.publish == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

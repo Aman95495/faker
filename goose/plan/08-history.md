@@ -63,3 +63,7 @@ The metro map now includes an expandable six-role roster and message timeline wh
 ## Review phase 4 · Dispatch
 
 Both modes accept --pr with optional guidance. The work job pins the PR head, uses trusted setup code and passes a hashed result to the separate publisher. Dashboard links identify existing PRs. Local tests covered CLI options, conflicting resume inputs and acknowledgment filtering.
+
+## Private repository controls
+
+Both modes require a private opt-in, an exact agent identity, dispatch from the default branch and a separate private model secret. Local tests reject unapproved agents and feature-branch dispatch in private repositories. No private content was submitted.

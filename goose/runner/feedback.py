@@ -5,7 +5,7 @@ import json
 import re
 
 from goose.runner.progress import safe_text, text_error
-from goose.runner.publish import Refusal, api
+from goose.runner.publish import Refusal, api, check_visibility, config
 
 ACK = re.compile(r"\s*(?:lgtm|looks good(?: to me)?|thanks|thank you|approved|nice|great|ok|okay|done|👍|✅)[.! 👍✅]*", re.I)
 
@@ -174,15 +174,17 @@ def snapshot(repository, number):
         raise Refusal("Expected a positive pull request number.")
     root = f"repos/{repository}"
     repo = api(root)
+    if repo["private"]:
+        check_visibility(True, config()["agent"])
     pr = api(f"{root}/pulls/{number}")
     head, base = pr["head"], pr["base"]
     if (
-        repo["private"] or pr["state"] != "open" or pr["number"] != int(number)
+        pr["state"] != "open" or pr["number"] != int(number)
         or any((side.get("repo") or {}).get("full_name") != repository for side in (head, base))
         or head["ref"] in (repo["default_branch"], base["ref"])
         or not all(re.fullmatch("[0-9a-f]{40}", side["sha"]) for side in (head, base))
     ):
-        raise Refusal("Expected an open PR with a feature branch in this public repository.")
+        raise Refusal("Expected an open PR with a feature branch in this repository.")
     branch = api(f"{root}/branches/{quote(head['ref'], safe='')}")
     if branch["protected"] or branch["commit"]["sha"] != head["sha"] or branch["name"] != head["ref"]:
         raise Refusal("PR head is protected or changed during inspection.")
