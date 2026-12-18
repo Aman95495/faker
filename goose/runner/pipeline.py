@@ -49,6 +49,24 @@ from goose.runner.publish import (
 CHECKPOINT_VERSION = 2
 
 
+def related_sources(tree, focused, ranked):
+    """Prefer focused test counterparts and their direct sibling references within search hits."""
+    stems = {re.sub(r"^test_|[._-](?:test|spec)$", "", Path(path).stem) for path in focused}
+    targets = [path for path in ranked if path not in focused and Path(path).stem in stems][:3]
+    referenced = set()
+    for path in targets:
+        try:
+            text = tree.text(path)
+        except Refusal:
+            continue
+        if text and not SECRET.search(text):
+            names = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]{2,}", text[:5000]))
+            for other in ranked:
+                if Path(other).parent == Path(path).parent and Path(other).stem in names and other not in targets:
+                    referenced.add(other)
+    return targets + [p for p in ranked if p in referenced][:3]
+
+
 def context(tree, task, settings):
     # Rank explicit API names, quoted symbols, acronyms and dotted identifiers above generic prose.
     tokens = re.findall(r"[A-Za-z][A-Za-z_0-9]{2,}", task)
@@ -113,8 +131,9 @@ def context(tree, task, settings):
         for arg in cmd
         if arg in tree.entries and matches(arg, settings["search"])
     ]
+    ranked = sorted(scores, key=lambda path: (-scores[path], path))
     paths = list(
-        dict.fromkeys(settings["context"] + focused[:3] + sorted(scores, key=lambda path: (-scores[path], path))[:13])
+        dict.fromkeys(settings["context"] + focused[:3] + related_sources(tree, focused[:3], ranked) + ranked[:13])
     )
     evidence = {}
     for path in paths[:16]:
@@ -128,6 +147,10 @@ def context(tree, task, settings):
         indexes = [i for i, line in enumerate(lines) if any(term in line.lower() for term in terms)]
         indexes.sort(
             key=lambda i: (
+                -int(
+                    bool(re.search(r"\b(?:def|class|function|fn|func)\s+", lines[i]))
+                    and any(term in lines[i].lower() for term in named)
+                ),
                 -sum(term in lines[i].lower() for term in named.intersection(terms)),
                 -sum(term in lines[i].lower() for term in terms),
             )

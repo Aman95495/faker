@@ -16,6 +16,18 @@ def accepted(stage, path):
 
 
 class ContractTests(unittest.TestCase):
+    def test_ranked_helpers_stay_inside_search_hits(self):
+        from unittest.mock import Mock
+
+        from goose.runner.pipeline import related_sources
+
+        tree = Mock()
+        tree.text.return_value = "from .width import measure\nfrom .private import hidden"
+        ranked = ["other/width.py", "src/layout.py", "src/width.py", "src/color.py"]
+        self.assertEqual(related_sources(tree, ["tests/test_layout.py"], ranked), ["src/layout.py", "src/width.py"])
+        tree.text.return_value = "ghp_" + "a" * 38 + "\nfrom .width import measure"
+        self.assertEqual(related_sources(tree, ["tests/test_layout.py"], ranked), ["src/layout.py"])
+
     def test_routing_template_tracks_current_options(self):
         contract = shape("swarm/manager", {}, ["plan"])
         self.assertIn('"target": "plan"', contract)

@@ -143,3 +143,7 @@ The short-ID bug run passed six planning stages but failed the final coverage co
 ### Exhausted attempts
 
 A hosted run returned a successful process status after the reviewer rejected all three candidates. The runner now exits unsuccessfully on exhaustion. Older events with that outcome show “No accepted change” in the updated dashboard. Explicit unsafe session responses stop before review.
+
+### Context after real-task evaluation
+
+A worker duplicated an existing helper while its manager lacked the relevant sibling module. The runner now ranks focused counterparts and their referenced siblings within existing approved search hits. No role gets broader permissions. See [trial measurements](10-delivery.md) for the evidence and environment correction.

@@ -49,3 +49,33 @@ The response-template follow-up resumed the single-agent run at plan review. It 
 The local full-suite controls passed 1,586, 1,597 and 1,601 tests at ba745ac, d959898 and 7c99ebe respectively, with one expected failure each. Click excludes stress tests by default.
 
 The resumed wrapping attempt reached three candidates. The first failed five existing formatting tests. Later candidates passed the focused module, but the independent reviewer found the new length helper was disconnected from wrapping behavior. All three reviews asked for revisions, so no draft was created. Rejected candidates were not available for held-out evaluation. Six provider backoffs were observed. The full-suite environment also failed on both clean snapshots with the first failure in the less pager case. Treat that test result as confounded.
+
+### Measured runs
+
+The same task text was used in both modes. The feature's human diff changed 139 production lines, 234 test lines and 116 other lines. The bug changed 147 production lines, 66 test lines and three other lines. All counts are additions plus deletions. No paid provider or stronger model was selected. The benchmark checkout used public source snapshots and the original license. It did not include the upstream repository's workflow directory. Only the test runner had access to the human regression module during independent grading.
+
+| Case | Runner | Mode | Elapsed | Result |
+|---|---|---|---|---|
+| Wrap | a75f715d | Single / swarm | 123 / 112 s | Both blocked before editing |
+| Capture | a75f715d | Single / swarm | 30 / 39 s | Both blocked before editing |
+| Wrap | 82a028d3 | Single / swarm | 118 / 77 s | Citation errors |
+| Wrap | 3a8dd52d | Single / swarm | 411 / 84 s | Review template / routing errors |
+| Wrap | 234ccc82 | Resumed single | 1,906 s | Three rejected candidates, 13 recorded harness invocations, 200 tool requests |
+| Wrap | 4bae2b24 | Swarm | 542 s | Nine invocations, 30 tool requests. New regression test failed. Repair cited an unknown file. |
+| Capture | 4bae2b24 | Swarm | 1,993 s | Three candidates. 17 recorded invocations, 58 tool requests. Draft marked tests failing. |
+
+After installing the missing pager in benchmark setup, the unchanged hosted snapshots passed 1,598 and 1,587 tests respectively. The earlier single-agent wrap run predates this correction. Timing includes scheduling and provider backoffs. A timed-out call may lack metrics. Tool requests and harness invocations are not provider token counts. No reliable token total is available.
+
+**Feature grading.** The swarm changed 76 source lines and 94 test lines. The final reviewer accepted the change, but the original three-value isolation interface was broken. Its capture argument went on methods instead of the constructor expected by upstream. On the same held-out module, the original failed 12 tests, the candidate failed 14 and the human solution failed none. The task named the class and option but did not spell out constructor syntax. A subsequent explicit API example would be a separate assisted trial.
+
+**Retrieval improvement after the trial.** The wrap manager lacked a sibling file containing a reusable helper. Re-rank within the configured search hits using a focused test's corresponding module and its sibling references. Reproduction against the initial snapshot now includes the helper definition within the original 16-file budget. This is a local retrieval check, not proof of a successful hosted fix.
+
+### Frozen task inputs
+
+**Wrap**
+
+Fix ANSI-styled Click help wrapping. At the same terminal width, styled text should wrap like its unstyled equivalent, including indentation, long words, hyphens, and colored usage prefixes. Preserve styling and existing plain text behavior. Add focused regression tests.
+
+**Capture**
+
+Extend click.testing.CliRunner with capture='sys' (default) or 'fd'. Default stream capture should not expose system output file descriptors. In fd mode on POSIX, capture both Python output and direct writes including stale output streams and logging handlers, preserving separate stdout and stderr and normal Result.output behavior. Support nested invocations, restore streams and descriptors after invocation even on failure, and work alongside pytest capture. Raise ValueError for invalid modes or fd on Windows. Keep stdin behavior and update affected tests, adding regression coverage.
