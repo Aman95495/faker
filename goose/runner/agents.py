@@ -20,7 +20,8 @@ from goose.runner.publish import Refusal
 HANDOFF_CONTRACT = (
     "Return one JSON object with status (ok, needs_clarification, revise, or unsafe), "
     "points (an array of 1 to 4 nonempty, single-line printable strings, each at most 280 characters), "
-    "and paths (up to 6 distinct relevant paths from the packet)."
+    "and paths (up to 6 distinct exact file keys from evidence or the supplied change under review, "
+    "or [] if none apply). Never infer paths from commands or file references in prose."
 )
 SESSION_CONTRACT = (
     "Work with the workspace tools until the task is done and the focused checks pass. Then reply with only one "

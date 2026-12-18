@@ -75,3 +75,7 @@ Local validation covered 56 Python tests, dashboard logic, both installed workfl
 ## Packaging follow-up
 
 A hosted manifest check listed the five nested Markdown prompts as missing from Faker’s source distribution. Two targeted exclusions in tox.ini cover only the review and swarm prompt folders. Local check-manifest 0.51 passed.
+
+## Restrict planning citations
+
+A hosted documentation task stopped when the verification stage cited an absent test path. Name checks in points and cite only supplied files. Empty citations are allowed. The original validation remains enforced.

@@ -11,4 +11,4 @@ Stage: goal-driven-execution. Turn the plan into verifiable success criteria. Ne
 
 Status: ok when the criteria are concrete. revise if the change cannot be verified by the configured checks; say what is missing.
 
-Each point has the form "Criterion - verify: test or check name". In paths, cite the test files involved.
+Each point has the form "Criterion - verify: test or check name". Name checks in points. In paths, cite only exact file keys in evidence. Use [] if no relevant file is present.
