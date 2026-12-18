@@ -4,13 +4,13 @@ The objective is to measure whether orchestration improves a free Gemini model o
 
 ## Evaluation
 - [x] Preserve the old runner by immutable commit.
-- [ ] Select historical bugs with 100–300 changed source lines and similarly substantial features or extensions. Record production, test and other churn separately. Do not reward verbose patches.
-- [ ] Pin pre-fix revisions and reproduce each failure. Verify hidden checks pass on the human solution. Exclude future history, solution discussions, human patches and held-out tests from the agent workspace.
+- [x] Select historical bugs with 100–300 changed source lines and similarly substantial features or extensions. Record production, test and other churn separately. Do not reward verbose patches.
+- [x] Pin pre-fix revisions and reproduce each failure. Verify hidden checks pass on the human solution. Exclude future history, solution discussions, human patches and held-out tests from the agent workspace.
 - [ ] Run baseline and revised single and swarm workflows on identical inputs. Record results, failures, test quality, scope, interventions, duration, attempts, calls and available usage data. Preserve unseen cases.
 - [ ] Compare a stronger model only after separate approval. Never enable billing.
 
 ## Implementation
-- [ ] Stage-specific inputs and validated outputs, evidence, requirement tracking and checkpoint compatibility.
+- [x] Stage-specific inputs and validated outputs, evidence, requirement tracking and checkpoint compatibility.
 - [ ] Separate singleAgent, multiAgent and reviewAddressAgent prompts and contracts.
 - [ ] Dedicated review workflow with grouped feedback, explanation, verification, bounded editing, clarification, disagreement, evidence-backed replies and outstanding work tracking.
 - [ ] Manager-selected specialists with isolated assignments, read/write/test policy, private worker contexts, manager memory and bounded calls. Keep independent review and tests mandatory.
@@ -19,3 +19,14 @@ The objective is to measure whether orchestration improves a free Gemini model o
 
 ## Running record
 A green test suite does not prove issue resolution. Report blocked and failed runs, including missing telemetry, separately from successful trials.
+
+### Click controls
+
+Local Python 3.15, pytest 9.0.2. Use the first parent for each input and the human revision's test module only in the separate evaluator. Count source additions and deletions under src/click. The Windows-only case skips on macOS.
+
+| Task | Parent | Human revision | Source | Before → after |
+|---|---|---|---|---|
+| ANSI wrap bug | d959898 | [7c99ebe](https://github.com/pallets/click/pull/3420) | +145 −2 | 4 failed, 23 passed → 27 passed |
+| CLI capture feature | ba745ac | [d959898](https://github.com/pallets/click/pull/3391) | +103 −36 | 12 failed, 29 passed → 41 passed, one skip on both |
+
+Exclude evaluation notes from runner snapshots. Separate regression checks from held-out checks. Historical public examples may be in a provider's training data.

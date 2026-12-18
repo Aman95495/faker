@@ -42,8 +42,8 @@ def load_flow(path=GOOSE / "flow.yml"):
             for key, limit in (("label", 40), ("group", 40), ("about", 200)):
                 if key in stage and (not isinstance(stage[key], str) or not 0 < len(stage[key]) <= limit):
                     raise ValueError(f"{stage['id']}: {key} must be 1 to {limit} characters")
-            if not (GOOSE / "prompts" / f"{stage['id']}.md").is_file():
-                raise ValueError(f"missing prompt goose/prompts/{stage['id']}.md")
+            if not (GOOSE / "prompts" / "singleAgent" / f"{stage['id']}.md").is_file():
+                raise ValueError(f"missing prompt goose/prompts/singleAgent/{stage['id']}.md")
         ids = [stage["id"] for stage in plan]
         if len(set(ids)) != len(ids):
             raise ValueError("stage ids must be unique")

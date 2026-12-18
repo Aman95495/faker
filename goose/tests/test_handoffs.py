@@ -18,7 +18,7 @@ from goose.runner.publish import Refusal
 EVIDENCE = {"README.rst": "Locale names are normalized."}
 SETTINGS = {"edit": ["README.rst"], "focused": [], "full": []}
 AGENT = {"harness": "goose", "provider": "google", "model": "m", "key_env": "GOOGLE_API_KEY", "pace_seconds": 0}
-VALID = {"status": "ok", "paths": ["README.rst"], "points": ["Document locale normalization."]}
+VALID = {"status": "ok", "paths": ["README.rst"], "points": ["Document locale normalization.", "No gaps."]}
 
 
 class PlanningHandoffTests(unittest.TestCase):

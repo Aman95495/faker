@@ -30,7 +30,7 @@ Everything Goose needs lives in `goose/`. To move it to another repository:
    | --- | --- | --- |
    | `project.yml` | **Yes, always** | `context`, `search` and `edit` paths, the Docker `image`, `setup` commands, `focused` and `full` checks, the optional `targeted` test command, and `agent` (harness, provider, model, key variable, pacing) |
    | `swarm.yml` | When using swarm | Match the project test paths and assign each planning stage to a role |
-   | `prompts/*.md` | Optional | Stage guidance. Add repo-specific rules here, or list an `AGENTS.md` in `context` |
+   | `prompts/*/*.md` | Optional | Stage guidance. Add repo-specific rules here, or list an `AGENTS.md` in `context` |
    | `flow.yml` | Optional | Which planning stages run, their order, and their roles |
    | `install/goose.yml` | Only to pin a different harness version | The Actions workflow; `setup.sh` copies it to `.github/workflows/` |
 
@@ -98,7 +98,7 @@ Each editing session has a limit of 40 turns or 15 minutes. If the final summary
 - `edit_handoffs`: the stages whose outputs the editor and repair stages see.
 - `pr_notes`: the stages whose points appear in the draft PR.
 
-- **Add a stage:** create `prompts/<id>.md` and add `{"id": "<id>", "label": "..."}` to `plan` where it should run. The dashboard, progress events, resume and tests pick it up automatically.
+- **Add a stage:** create `prompts/singleAgent/<id>.md` and add `{"id": "<id>", "label": "..."}` to `plan` where it should run. The dashboard, progress events, resume and tests pick it up automatically.
 - **Edit a stage:** change its prompt file. Prompts must contain 1 to 6,000 characters and must not contain `{{`, `{%` or `{#`; the tests enforce both.
 - **Remove or reorder stages:** change `plan`, and keep the roles pointing at stages that still exist. `setup.sh` and the tests reject a flow whose stage has no prompt, whose id is reserved, or whose roles name a missing stage.
 

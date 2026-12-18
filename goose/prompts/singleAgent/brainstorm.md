@@ -7,5 +7,3 @@ Using the task, clarifications, evidence and the context handoff:
 4. End with a recommendation and the single reason it beats the alternatives.
 
 Status: ok for normal exploration. revise if no approach fits within edit_scope. unsafe only for harmful intent. Do not ask questions here.
-
-Each point is one approach in the form "Approach: what and where - tradeoff". The last point starts with "Recommend:". In paths, cite the files the approaches touch.

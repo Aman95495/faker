@@ -16,6 +16,7 @@ from goose.runner import tools
 from goose.runner.agents import GooseAgent, make_agent
 from goose.runner.pipeline import PLAN_STAGES, pipeline
 from goose.runner.publish import GOOSE
+from goose.tests.test_contracts import accepted
 
 SOURCE = "def f(x):\n    return x\n"
 OK = {"status": "ok", "paths": ["faker/a.py"], "points": ["Fine."]}
@@ -141,6 +142,10 @@ class FakeWorkspace:
         return self.outcomes.pop(0), ["read_file faker/a.py: 1: def f(x):"]
 
 
+PLAN = [accepted(stage, "faker/a.py") for stage in PLAN_STAGES]
+REVIEW = accepted("change-review", "faker/a.py")
+
+
 class SessionLoopTests(unittest.TestCase):
     def run_pipeline(self, ask, outcomes, results):
         tree = Mock(sha="a" * 40, text=lambda path: SOURCE if path == "faker/a.py" else None, validate=Mock())
@@ -155,7 +160,7 @@ class SessionLoopTests(unittest.TestCase):
 
     def test_session_files_are_reviewed_verified_and_published(self):
         fixed = {"faker/a.py": SOURCE.replace("return x", "return -x")}
-        ask = Mock(side_effect=[OK] * len(PLAN_STAGES) + [{"status": "ok", "points": ["Negated f."]}, OK])
+        ask = Mock(side_effect=PLAN + [{"status": "ok", "points": ["Negated f."]}, REVIEW])
         (result, outcome), checks = self.run_pipeline(ask, [fixed], [({"focused 1": "passed"}, {})])
         self.assertEqual(outcome, "passed")
         self.assertEqual(result["files"], fixed)
@@ -167,7 +172,7 @@ class SessionLoopTests(unittest.TestCase):
 
     def test_a_session_without_changes_spends_an_attempt_and_repair_continues(self):
         fixed = {"faker/a.py": SOURCE.replace("return x", "return -x")}
-        replies = [OK] * len(PLAN_STAGES) + [{"status": "ok", "points": ["Done."]}, {"status": "ok"}, OK]
+        replies = PLAN + [{"status": "ok", "points": ["Done."]}, {"status": "ok"}, REVIEW]
         ask = Mock(side_effect=replies)
         (result, outcome), _ = self.run_pipeline(ask, [{}, fixed], [({"focused 1": "passed"}, {})])
         self.assertEqual(outcome, "passed")
@@ -180,14 +185,14 @@ class SessionLoopTests(unittest.TestCase):
         from goose.runner.progress import TransientError
 
         fixed = {"faker/a.py": SOURCE.replace("return x", "return -x")}
-        ask = Mock(side_effect=[OK] * len(PLAN_STAGES) + [TransientError("model provider service error")] * 3 + [OK])
+        ask = Mock(side_effect=PLAN + [TransientError("model provider service error")] * 3 + [REVIEW])
         with patch("goose.runner.progress.time.sleep"):
             (result, outcome), _ = self.run_pipeline(ask, [fixed, fixed], [({"focused 1": "passed"}, {})])
         self.assertEqual((outcome, result["files"]), ("passed", fixed))
 
     def test_session_question_stops_for_clarification(self):
         question = {"status": "needs_clarification", "points": ["Should f round?"]}
-        ask = Mock(side_effect=[OK] * len(PLAN_STAGES) + [question])
+        ask = Mock(side_effect=PLAN + [question])
         (_, outcome), _ = self.run_pipeline(ask, [{}], [])
         self.assertEqual(outcome, "edit needs clarification")
 

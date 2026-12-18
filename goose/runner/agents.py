@@ -14,6 +14,7 @@ import time
 
 from pathlib import Path
 
+from goose.runner import contracts
 from goose.runner.progress import GOOSE, SECRET, RepairableFormat, TransientError, log
 from goose.runner.publish import Refusal
 
@@ -103,9 +104,10 @@ class Agent:
             raise Refusal(f"Missing Actions secret {name}.")
 
     def instructions(self, stage, packet):
-        guidance = (GOOSE / "prompts" / f"{stage}.md").read_text(encoding="utf-8")
+        guidance = (contracts.prompt(stage)).read_text(encoding="utf-8")
         if not 0 < len(guidance) <= 6000:
             raise Refusal(f"Stage {stage} has an empty or oversized prompt.")
+        guidance += "\n" + contracts.rule(stage, packet.get("handoffs", {}))
         if "role" in packet:
             guidance = f"Team role: {packet['role']}. " + guidance
         if "schema_repair" in packet:

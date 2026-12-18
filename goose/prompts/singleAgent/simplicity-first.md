@@ -9,5 +9,3 @@ Apply these rules to the recommended approach and the stated interpretation:
 - Keep the change complete: the smallest version still satisfies every part of the task and its clarifications.
 
 Status: ok with the simplified approach. revise if the simplest complete solution still needs paths outside edit_scope.
-
-Points, in order: the chosen minimal approach; what is deliberately left out; the existing code being reused (with paths); the rough size of the change, such as one function and one test. In paths, cite the reused or changed files.

@@ -17,13 +17,13 @@
 
 | Prompt in execution order | Decision or evidence |
 | --- | --- |
-| [context.md](../prompts/context.md) | Identify current behavior, locations, conventions and gaps. |
-| [brainstorm.md](../prompts/brainstorm.md) | Compare alternatives, including no change when warranted. |
-| [think-before-coding.md](../prompts/think-before-coding.md) | State assumptions and surface missing decisions. |
-| [simplicity-first.md](../prompts/simplicity-first.md) | Choose the smallest complete approach and existing helpers. |
-| [surgical-changes.md](../prompts/surgical-changes.md) | Name files, symbols and boundaries. |
-| [goal-driven-execution.md](../prompts/goal-driven-execution.md) | Translate expectations into checkable criteria. |
-| [plan-review.md](../prompts/plan-review.md) | Evaluate coverage, fit, safety and verification before editing. |
+| [context.md](../prompts/singleAgent/context.md) | Identify current behavior, locations, conventions and gaps. |
+| [brainstorm.md](../prompts/singleAgent/brainstorm.md) | Compare alternatives, including no change when warranted. |
+| [think-before-coding.md](../prompts/singleAgent/think-before-coding.md) | State assumptions and surface missing decisions. |
+| [simplicity-first.md](../prompts/singleAgent/simplicity-first.md) | Choose the smallest complete approach and existing helpers. |
+| [surgical-changes.md](../prompts/singleAgent/surgical-changes.md) | Name files, symbols and boundaries. |
+| [goal-driven-execution.md](../prompts/singleAgent/goal-driven-execution.md) | Translate expectations into checkable criteria. |
+| [plan-review.md](../prompts/singleAgent/plan-review.md) | Evaluate coverage, fit, safety and verification before editing. |
 
 An illustrative handoff for the locale task follows. A planning handoff contains one to four printable observations of up to 280 characters each and up to six distinct evidence paths.
 
@@ -41,10 +41,14 @@ Only `ok` advances planning. A request for clarification, revision or an unsafe 
 
 [flow.yml](../flow.yml) orders the planning calls. Add a unique stage ID, label and matching Markdown prompt, then update the roles that refer to stages. The runner accepts 1–12 planning stages. `files_from` selects initial editing evidence, `edit_handoffs` selects planning results for the editor and `pr_notes` selects points for the draft. Write permissions come from [project.yml](../project.yml) and protected-path checks.
 
-[edit.md](../prompts/edit.md) guides implementation and test-first work. [change-review.md](../prompts/change-review.md) judges the diff. [repair.md](../prompts/repair.md) directs the editor to reproduce failures and work from the previous files. These steps follow the configurable plan. Keep each prompt within 6,000 characters and avoid recipe template delimiters.
+[edit.md](../prompts/singleAgent/edit.md) guides implementation and test-first work. [change-review.md](../prompts/singleAgent/change-review.md) judges the diff. [repair.md](../prompts/singleAgent/repair.md) directs the editor to reproduce failures and work from the previous files. These steps follow the configurable plan. Keep each prompt within 6,000 characters and avoid recipe template delimiters.
 
 ## Trust boundaries
 
 Setup can download dependencies against a clean read-only base. Checks use fresh, unprivileged containers with no network, a read-only candidate and writable temporary space. The model key is supplied to the work action for harness use. Checks receive neither that key nor a GitHub write token. The separate publisher is the only job that can write to the repository. Read human-authored workflow and configuration changes carefully before selecting a runner branch.
 
 [Guide](README.md) · [Next — Operations and recovery](04-operations.md)
+
+### Single-agent contracts
+
+The runner holds a dictionary keyed by stage. Each planning call gets a snapshot of earlier accepted handoffs. The editor gets selected handoffs. The reviewer gets the diff and requirements. See [contracts.py](../runner/contracts.py) for the exact point order, counts and evidence rules. Goal points become R1 through R4. Plan and change approval require one ordered explanation per ID. This checks coverage structure. Correctness still requires independent tests and human review. Version 2 checkpoints reject older layouts and revalidate the planning prefix before fresh editing.

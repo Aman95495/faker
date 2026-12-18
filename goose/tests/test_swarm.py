@@ -93,6 +93,10 @@ class OwnershipTests(unittest.TestCase):
 
         def ask(stage, packet, workspace=None):
             calls.append(stage)
+            if stage in PLAN_STAGES or stage == "change-review":
+                from goose.tests.test_contracts import accepted
+
+                return accepted(stage, "faker/code.py")
             if stage == "swarm/coordinate":
                 target = "both" if packet["round"] == 1 else "implementer"
                 return dict(status="ok", target=target, points=["Fix the issue"], paths=[])

@@ -17,18 +17,18 @@ Paths below are relative to [goose/](../). The numbered documents and illustrati
 
 | File | What to edit here |
 | --- | --- |
-| [context.md](../prompts/context.md) | Evidence reading and gap reporting |
-| [brainstorm.md](../prompts/brainstorm.md) | Alternatives and trade-offs |
-| [think-before-coding.md](../prompts/think-before-coding.md) | Assumptions and clarification rules |
-| [simplicity-first.md](../prompts/simplicity-first.md) | Reuse and minimal scope |
-| [surgical-changes.md](../prompts/surgical-changes.md) | Planned files and exclusions |
-| [goal-driven-execution.md](../prompts/goal-driven-execution.md) | Acceptance criteria and proof |
-| [plan-review.md](../prompts/plan-review.md) | Approval or revision of the plan |
-| [edit.md](../prompts/edit.md) | Editor behavior, regression tests and cleanup |
-| [change-review.md](../prompts/change-review.md) | Review severity, consequences and verdicts |
-| [review/triage.md](../prompts/review/triage.md) | Classify a request or answer a question before editing. |
-| [review/answer.md](../prompts/review/answer.md) | Verify each requested fix against the combined diff. |
-| [repair.md](../prompts/repair.md) | Reproduction, diagnosis and correction |
+| [context.md](../prompts/singleAgent/context.md) | Evidence reading and gap reporting |
+| [brainstorm.md](../prompts/singleAgent/brainstorm.md) | Alternatives and trade-offs |
+| [think-before-coding.md](../prompts/singleAgent/think-before-coding.md) | Assumptions and clarification rules |
+| [simplicity-first.md](../prompts/singleAgent/simplicity-first.md) | Reuse and minimal scope |
+| [surgical-changes.md](../prompts/singleAgent/surgical-changes.md) | Planned files and exclusions |
+| [goal-driven-execution.md](../prompts/singleAgent/goal-driven-execution.md) | Acceptance criteria and proof |
+| [plan-review.md](../prompts/singleAgent/plan-review.md) | Approval or revision of the plan |
+| [edit.md](../prompts/singleAgent/edit.md) | Editor behavior, regression tests and cleanup |
+| [change-review.md](../prompts/singleAgent/change-review.md) | Review severity, consequences and verdicts |
+| [review/triage.md](../prompts/reviewAddressAgent/triage.md) | Classify a request or answer a question before editing. |
+| [review/answer.md](../prompts/reviewAddressAgent/answer.md) | Verify each requested fix against the combined diff. |
+| [repair.md](../prompts/singleAgent/repair.md) | Reproduction, diagnosis and correction |
 
 ## runner/ · Code running in Actions
 
@@ -105,7 +105,7 @@ cmp goose/install/goose-tests.yml .github/workflows/goose-tests.yml
 
 ### Swarm phase 2 · Coordination
 
-[coordinate.md](../prompts/swarm/coordinate.md) assigns owners. [tester.md](../prompts/swarm/tester.md) guides regression work. [implementer.md](../prompts/swarm/implementer.md) guides production edits.
+[coordinate.md](../prompts/multiAgent/coordinate.md) assigns owners. [tester.md](../prompts/multiAgent/tester.md) guides regression work. [implementer.md](../prompts/multiAgent/implementer.md) guides production edits.
 
 ### Swarm phase 3 · Dispatch
 

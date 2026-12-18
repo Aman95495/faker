@@ -16,6 +16,7 @@ import warnings
 
 from pathlib import Path
 
+from goose.runner import contracts
 from goose.runner.agents import (
     HANDOFF_CONTRACT,
     SESSION_CONTRACT,
@@ -45,7 +46,7 @@ from goose.runner.publish import (
     result_manifest,
 )
 
-CHECKPOINT_VERSION = 1
+CHECKPOINT_VERSION = 2
 
 
 def context(tree, task, settings):
@@ -383,7 +384,7 @@ class Checks:
 
 
 def model_stage(display, stage, packet, ask, validate, workspace=None):
-    instructions = (GOOSE / "prompts" / f"{stage}.md").read_text(encoding="utf-8")
+    instructions = (contracts.prompt(stage)).read_text(encoding="utf-8")
     contract = SESSION_CONTRACT if workspace else HANDOFF_CONTRACT
     request = packet["task"] + "".join(f"\n\nClarification: {text}" for text in packet.get("clarifications", []))
     details = [("Task and stage instructions", request + "\n\n" + instructions + "\n\n" + contract)]
@@ -448,7 +449,7 @@ def finish_handoff(stage, result):
     )
 
 
-def restore(saved, evidence):
+def restore(saved, evidence, edit):
     """Return the still-valid planning prefix and earlier edit feedback from a checkpoint.
 
     Checkpoints never hold candidate files (artifacts are visible to repository readers), so a resumed run edits from its own base.
@@ -461,7 +462,7 @@ def restore(saved, evidence):
         if not isinstance(result, dict) or result.get("status") != "ok":
             break
         try:
-            handoffs[stage] = handoff(result, evidence)
+            handoffs[stage] = contracts.validate(stage, handoff(result, evidence), handoffs, evidence, edit)
         except InvalidAnswer:
             break
     if len(handoffs) < len(PLAN_STAGES):
@@ -495,7 +496,7 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
         emit(PLAN_STAGES[0], "failed", str(error))
         raise
     evidence.update(state.get("review_evidence", {}))
-    handoffs, feedback, failures = restore(saved, evidence)
+    handoffs, feedback, failures = restore(saved, evidence, settings["edit"])
     state.update(handoffs=handoffs, feedback=feedback, failures=failures)
     team = None
     if state.get("mode") == "swarm":
@@ -522,10 +523,16 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
             )
             log("stage", f"{stage} restored")
             continue
-        request = packet
+        request = dict(packet, handoffs=handoffs.copy(), requirements=contracts.criteria(handoffs))
         if team:
             request = dict(packet, role=team.config["roles"][stage], messages=team.messages[-8:])
-        result = model_stage(stage, stage, request, ask, lambda reply: handoff(reply, evidence))
+        result = model_stage(
+            stage,
+            stage,
+            request,
+            ask,
+            lambda reply: contracts.validate(stage, handoff(reply, evidence), handoffs, evidence, settings["edit"]),
+        )
         if team and result["status"] == "ok":
             team.send(stage, request["role"], "team", result["points"], result["paths"], 0)
         finish_handoff(stage, result)
@@ -534,6 +541,7 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
             state["unsafe"] = result["status"] == "unsafe"
             return None, f"plan {result['status']}"
         handoffs[stage] = result
+    packet["requirements"] = contracts.criteria(handoffs)
     chosen = handoffs[FLOW["files_from"]]["paths"]
     history, files, workspace = [], {}, None
     for attempt in range(1, 4):
@@ -616,7 +624,9 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
             "change-review",
             dict(packet, diff=diff),
             ask,
-            lambda reply: handoff(reply, {*evidence, *files}),
+            lambda reply: contracts.validate(
+                "change-review", handoff(reply, {*evidence, *files}), handoffs, evidence, settings["edit"]
+            ),
         )
         if team and review["status"] != "unsafe":
             team.send(review_step, "reviewer", "orchestrator", review["points"], review["paths"], attempt)
@@ -706,7 +716,7 @@ def main():
             "swarm/tester",
             "swarm/implementer",
         ):
-            prompt = GOOSE / "prompts" / f"{stage}.md"
+            prompt = contracts.prompt(stage)
             if not prompt.is_file() or not 0 < len(prompt.read_text(encoding="utf-8").strip()) <= 6000:
                 raise Refusal(f"Missing, empty or oversized prompt for {stage}.")
         print("Goose project configuration is valid.")
