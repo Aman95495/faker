@@ -1,12 +1,23 @@
 {
+  "agent": {
+    "harness": "goose",
+    "provider": "google",
+    "model": "gemini-3.1-flash-lite",
+    "key_env": "GOOGLE_API_KEY",
+    "pace_seconds": 40
+  },
   "context": ["README.rst", "CONTRIBUTING.rst", "tox.ini"],
   "search": ["docs/**/*.rst", "faker/**/*.py", "tests/**/*.py"],
   "edit": ["README.rst", "docs/**/*.rst", "faker/**/*.py", "tests/**/*.py"],
   "image": "python:3.12-slim",
   "setup": [
-    ["python", "-m", "pip", "install", "coverage>=5.2", "freezegun", "pytest>=6.0.1", "python-stdnum>=1.20", "ukpostcodeparser>=1.1.1", "validators>=0.13.0", "sphinx>=2.4,<3.0", "Pillow", "xmltodict"]
+    ["python", "-m", "pip", "install", "coverage>=5.2", "freezegun", "pytest>=6.0.1", "python-stdnum>=1.20", "ukpostcodeparser>=1.1.1", "validators>=0.13.0", "sphinx>=2.4,<3.0", "Pillow", "xmltodict", "flake8>=4.0.0", "flake8-comprehensions", "isort"]
   ],
-  "focused": [["env", "PYTHONPATH=/repo", "PYTEST_PLUGINS=faker.contrib.pytest.plugin", "python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_proxy.py", "tests/pytest/test_unique_clear.py"]],
+  "targeted": ["env", "PYTHONPATH=/repo", "PYTEST_PLUGINS=faker.contrib.pytest.plugin", "python", "-m", "pytest", "-q", "-p", "no:cacheprovider"],
+  "focused": [["env", "PYTHONPATH=/repo", "PYTEST_PLUGINS=faker.contrib.pytest.plugin", "python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_proxy.py", "tests/pytest/test_unique_clear.py"],
+    ["python", "-m", "flake8", "--extend-ignore=E203", "faker", "tests"],
+    ["python", "-m", "isort", "--check-only", "--diff", "faker", "tests"]
+  ],
   "full": [
     ["env", "PYTHONPATH=/repo", "PYTEST_PLUGINS=faker.contrib.pytest.plugin", "coverage", "run", "--data-file=/tmp/coverage", "--source=faker", "-m", "pytest", "-p", "no:cacheprovider"],
     ["env", "PYTHONPATH=/repo", "PYTEST_PLUGINS=faker.contrib.pytest.plugin", "coverage", "run", "--data-file=/tmp/coverage", "--source=faker", "-a", "-m", "pytest", "-p", "no:cacheprovider", "--exclusive-faker-session", "tests/pytest/session_overrides"]

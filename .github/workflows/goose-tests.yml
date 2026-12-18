@@ -1,0 +1,30 @@
+name: Goose runner tests
+
+'on':
+  push:
+    paths: ['goose/**', '.github/workflows/goose*.yml', '.vscode/tasks.json']
+  pull_request:
+    paths: ['goose/**', '.github/workflows/goose*.yml', '.vscode/tasks.json']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Unit tests
+        run: |
+          python3 -B -m unittest discover -s goose/tests -t .
+          node goose/tests/test_dashboard.mjs
+      - name: Configuration, launcher syntax and installed workflow
+        run: |
+          python3 -B -m goose.runner.pipeline config
+          bash -n goose/run.sh
+          bash -n goose/setup.sh
+          cmp goose/install/goose.yml .github/workflows/goose.yml
+          cmp goose/install/goose-tests.yml .github/workflows/goose-tests.yml

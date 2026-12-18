@@ -1,0 +1,14 @@
+{
+  "plan": [
+    {"id": "context", "label": "Project context", "about": "Reads the task and pulls the most relevant tracked files from the repository as evidence."},
+    {"id": "brainstorm", "label": "Brainstorming", "about": "Proposes two or three ways to solve the task, including no change, and recommends one."},
+    {"id": "think-before-coding", "label": "Think before coding", "group": "Planning", "about": "States its interpretation and assumptions. Stops to ask you if an essential decision is missing."},
+    {"id": "simplicity-first", "label": "Simplicity first", "group": "Planning", "about": "Shrinks the approach to the smallest complete change that reuses existing code."},
+    {"id": "surgical-changes", "label": "Surgical changes", "group": "Planning", "about": "Names the exact files and symbols to change, and what must stay untouched."},
+    {"id": "goal-driven-execution", "label": "Goal-driven execution", "group": "Planning", "about": "Turns the task into checkable acceptance criteria and the tests that prove them."},
+    {"id": "plan-review", "label": "Plan review", "about": "A strict reviewer approves the whole plan or sends it back with specific fixes."}
+  ],
+  "files_from": "surgical-changes",
+  "edit_handoffs": ["surgical-changes", "goal-driven-execution", "plan-review"],
+  "pr_notes": ["surgical-changes", "goal-driven-execution"]
+}

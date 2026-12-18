@@ -1,0 +1,6 @@
+{
+  "name": "goose-run-progress",
+  "private": true,
+  "dependencies": { "@actions/artifact": "6.3.1" },
+  "overrides": { "archiver-utils": { "glob": "15.0.3" } }
+}
