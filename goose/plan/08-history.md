@@ -1,0 +1,31 @@
+# 08 · Project change history
+
+Use this record when the workflow, prompts, configuration, tests or dashboard change. The [project timeline](01-project.md) covers the original proof of concept.
+
+## December 2026 · Documentation baseline
+
+- **Available** — [PR #11](https://github.com/Aman95495/faker/pull/11) merged at `6da9cec9`. It includes the reorganized runner, session tools, file input, checkpoint resume, provider adapters and metro dashboard. Both Goose checks passed. The Ubuntu Python 3.14 setup hit HTTP 403 from a package server and five sibling jobs were canceled.
+- **Local follow-up** — `0d66007f` aligned descriptions, prompt guidance, retry counts and resume wording with the implementation. All 39 local Python tests and the dashboard checks passed.
+- **Guide added** — Numbered chapters, standalone diagrams and a file map document the current design. The earlier locale draft predates the current editor. A fresh hosted trial is needed to assess the reorganized version.
+- **Proposed** — [Coordinated swarm](06-swarm.md) and [comparison trials](07-evaluation.md). No swarm result has been measured.
+
+## Updating the guide
+
+1. Update the chapter describing the behavior. Keep runnable examples in [usage](02-usage.md) and unimplemented commands in the proposal.
+2. Update [the file map](05-files.md) for every new, renamed or removed Goose file. Edit the relevant SVG when the flow changes. Keep illustrations next to their chapters so relative links survive copying the folder.
+3. Record the change below. Distinguish checks performed locally from hosted evidence. Include a failed or skipped check if it affects confidence. Keep secrets, private task text and local dashboard access URLs outside the record.
+4. Preview the Markdown and verify links, then include these updates with the implementation. Keep the quick reference aligned when a command changes.
+
+### Entry template
+
+```markdown
+## YYYY-MM-DD · Short change title
+
+- Status and revision — proposed, implemented locally, under review or merged. Link the commit or PR.
+- User impact — what changed and how to use it.
+- Internals — decisions, affected files and diagrams.
+- Verification — checks, observed results and links to any hosted run or draft.
+- Open work — known gaps and the next decision, if any.
+```
+
+[Back to the guide](README.md)

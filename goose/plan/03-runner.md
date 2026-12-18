@@ -1,0 +1,50 @@
+# 03 · Inside the current runner
+
+![Planning, editing, validation, repair and publication decisions](03-execution.svg)
+
+## Follow a task from input to draft
+
+1. **Dispatch.** [run.sh](../run.sh) assembles task files, validates text and compares local HEAD with the pushed branch. It submits a manual Actions dispatch with the expected runner SHA and follows the returned run ID. The local viewer watches the same ID.
+2. **Pin two revisions.** [The workflow](../install/goose.yml) checks out the trusted runner revision and the default branch separately, without persisted Git credentials. It records the latter SHA as the tested base. The work job has read access to contents and Actions, with a 60-minute limit.
+3. **Collect evidence.** [context()](../runner/pipeline.py) takes up to seven terms from the task, favors identifiers with underscores and uses Git search against tracked files. Configured context comes first, followed by up to nine ranked matches. It considers up to 16 paths, selecting numbered excerpts of up to 4,500 characters per file and skipping unusable or secret-like content. Naming a symbol such as `seed_instance` helps retrieval. This is a bounded search. Planning cannot see every caller automatically.
+4. **Plan.** Each row below is a fresh harness invocation with stage instructions, task, excerpts, any clarifications and previously accepted handoffs. The runner validates the answer before advancing. No workspace tools are attached for planning or change review.
+5. **Edit.** The runner creates a temporary workspace from the pinned base. The editor receives selected excerpts, approved handoffs and a summary of existing work. It can list, search, read, replace a unique piece of text, create files, remove its own new files and run configured tests through a local MCP tool server. MCP is the protocol connecting the harness to those functions. The agent has no general shell tool.
+6. **Check the result.** The runner collects files from disk, validates paths and content and parses changed Python files. A separate model call reviews the diff. An unsafe verdict or clarification stops the run. Otherwise the runner copies the proposed files onto a clean base snapshot, runs focused then full commands and compares the resulting bytes to the proposed files.
+7. **Repair or publish.** A rejected change, invalid edit or failed check can lead to another editing session. Up to two repairs share the original workspace. A reviewed, publishable candidate includes its files, task, base, outcome, notes and attempt history. The runner hashes that artifact and passes the digest to the publisher.
+8. **Publish.** A fresh job with a five-minute timeout and write permissions checks the digest, scope, check history and current default branch. It uses the GitHub API to write the tested files as data on `goose/run-<run_id>`. It checks any existing branch and draft before reuse. It never executes candidate code. The human reviewer owns the merge.
+
+## What each planning call contributes
+
+| Prompt in execution order | Decision or evidence |
+| --- | --- |
+| [context.md](../prompts/context.md) | Identify current behavior, locations, conventions and gaps. |
+| [brainstorm.md](../prompts/brainstorm.md) | Compare alternatives, including no change when warranted. |
+| [think-before-coding.md](../prompts/think-before-coding.md) | State assumptions and surface missing decisions. |
+| [simplicity-first.md](../prompts/simplicity-first.md) | Choose the smallest complete approach and existing helpers. |
+| [surgical-changes.md](../prompts/surgical-changes.md) | Name files, symbols and boundaries. |
+| [goal-driven-execution.md](../prompts/goal-driven-execution.md) | Translate expectations into checkable criteria. |
+| [plan-review.md](../prompts/plan-review.md) | Evaluate coverage, fit, safety and verification before editing. |
+
+An illustrative handoff for the locale task follows. A planning handoff contains one to four printable observations of up to 280 characters each and up to six distinct evidence paths.
+
+```json
+{
+  "status": "ok",
+  "points": ["Add a separate example after the complete locale output block."],
+  "paths": ["README.rst"]
+}
+```
+
+Only `ok` advances planning. A request for clarification, revision or an unsafe verdict stops it. A revision during **change review** can instead lead to repair.
+
+## Where to customize
+
+[flow.yml](../flow.yml) orders the planning calls. Add a unique stage ID, label and matching Markdown prompt, then update the roles that refer to stages. The runner accepts 1–12 planning stages. `files_from` selects initial editing evidence, `edit_handoffs` selects planning results for the editor and `pr_notes` selects points for the draft. Write permissions come from [project.yml](../project.yml) and protected-path checks.
+
+[edit.md](../prompts/edit.md) guides implementation and test-first work. [change-review.md](../prompts/change-review.md) judges the diff. [repair.md](../prompts/repair.md) directs the editor to reproduce failures and work from the previous files. These steps follow the configurable plan. Keep each prompt within 6,000 characters and avoid recipe template delimiters.
+
+## Trust boundaries
+
+Setup can download dependencies against a clean read-only base. Checks use fresh, unprivileged containers with no network, a read-only candidate and writable temporary space. The model key is supplied to the work action for harness use. Checks receive neither that key nor a GitHub write token. The separate publisher is the only job that can write to the repository. Read human-authored workflow and configuration changes carefully before selecting a runner branch.
+
+[Guide](README.md) · [Next — Operations and recovery](04-operations.md)

@@ -1,0 +1,65 @@
+# 02 · Run a task
+
+## In the existing Faker checkout
+
+Open the **faker** folder containing `goose/` and `.git`. Run these checks from its root. They do not dispatch a task.
+
+```bash
+git status -sb
+git remote get-url origin
+gh auth status --hostname github.com
+python3 -B -m goose.runner.pipeline config
+```
+
+Confirm that origin is your intended public fork. The current branch must be pushed at its local commit, with clean runner and workflow files. The launcher uses that branch’s **runner**. The code it edits comes from the **default branch** at checkout time. For example, a new runner on a feature branch can test itself against Faker’s master even before the runner changes merge. Local uncommitted product edits are absent from that hosted checkout.
+
+## Install in a different project
+
+1. Use a public GitHub.com repository you control. Install Git, Bash, Python 3 and GitHub CLI locally. Sign in with `gh auth login` if necessary. GitHub hosts the model CLI and Docker checks.
+2. Copy the entire `goose/` directory to the repository root. Review [project.yml](../project.yml) and replace Faker’s settings using the table below. Both configuration files use JSON syntax inside YAML files.
+3. Run `bash goose/setup.sh`. It validates the configuration, installs two workflows and adds VS Code tasks when absent. Matching files are accepted. Review conflicting workflow files manually. Merge optional tasks into any existing task list yourself. Inspect the working tree if setup stops partway.
+4. Review and commit the folder and installed files. Register the workflow by merging it into the default branch. Check packaging exclusions and test discovery for the destination project.
+5. In the repository’s **Settings → Secrets and variables → Actions**, configure `GOOSE_MODEL_API_KEY` for your chosen provider. The earlier `GOOSE_GEMINI_FREE_API_KEY` is a fallback. In **Settings → Actions → General**, enable GitHub Actions pull request creation for draft publication. Use trusted branches for dispatch because the selected workflow and runner code receive credentials.
+
+| Setting | What to choose |
+| --- | --- |
+| `agent` | Harness, provider, model, provider key variable and pacing. Faker uses Goose, Google, Gemini 3.1 Flash-Lite and 40 seconds. Check your project’s quota before dispatch. |
+| `context` and `search` | Stable public guides and patterns for relevant sources and tests. Include local contributor instructions here. |
+| `edit` | Narrow patterns for files the agent can modify. Protected files remain blocked. |
+| `image` and `setup` | Trusted Linux environment and dependency installation arguments. Setup has network access. |
+| `targeted` | Optional command prefix accepting test paths or selectors. |
+| `focused` and `full` | Lists of argument arrays for mandatory verification. Use literal arguments, with no shell expansion. |
+
+## Submit one request
+
+Each example below launches a separate cloud run. Pick one. The first is an example task, not a claim that a new run has occurred.
+
+```bash
+bash goose/run.sh 'Document en-US normalization to en_US in README.rst. Add a standalone example after the complete locale example. Preserve seeding docs.'
+```
+
+For longer tasks, create a public Markdown brief with a short title, observed behavior, expected behavior, reproduction, scope and acceptance checks. Substitute real paths in these examples.
+
+```bash
+bash goose/run.sh -f task.md
+bash goose/run.sh -f task.md -f "sample data.md" 'Use the attached reproduction and add a regression test.'
+bash goose/run.sh --files 'task.md notes.md'
+```
+
+Inline text comes first. Without it the first file supplies the task. Later files become attachments. Use repeated `-f` for paths containing spaces. The combined task limit is 12,000 characters. The first nonblank line supplies up to 72 characters of the draft title. File contents, excerpts and artifacts can be public. Keep credentials and private data out of requests.
+
+In VS Code select **Terminal → Run Task**. Choose **Goose: run a task**, **Goose: run the open file as a task**, **Goose: run task files** or **Goose: resume a stopped run**. Save the current file first. These tasks call the same launcher.
+
+## Follow the result
+
+Open the local dashboard URL printed by the command. Save the GitHub run link for later. Inspect any draft’s base commit, file diff, check outcomes and attempt history. A draft marked **Tests failing** needs more work. The runner never approves or merges it.
+
+If a stopped run has an available `goose-checkpoint`, replace the example ID with the number from its Actions URL. An answer may contain up to 4,000 characters.
+
+```bash
+bash goose/run.sh --resume 123456789 'Keep the existing exception type and add a regression test.'
+```
+
+This creates a new run. [Recovery details](04-operations.md) explain which work carries over.
+
+[Guide](README.md) · [Next — Inside the runner](03-runner.md)
