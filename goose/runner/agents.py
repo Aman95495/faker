@@ -39,7 +39,7 @@ PACKET_GUIDE = (
     "and the benign maintenance goal within the configured edit_scope."
 )
 NO_TOOLS = " No tools are available: never call a tool. Everything you need is in the packet, so answer in one message."
-SESSIONS = ("edit", "repair")
+SESSIONS = ("edit", "repair", "swarm/tester", "swarm/implementer")
 PROVIDER_ERRORS = (
     (
         rb"resource_exhausted|rate_limit|too many requests|\b(?:http|status(?: code)?|api error:?)\D{0,8}429\b",
@@ -104,6 +104,8 @@ class Agent:
         guidance = (GOOSE / "prompts" / f"{stage}.md").read_text(encoding="utf-8")
         if not 0 < len(guidance) <= 6000:
             raise Refusal(f"Stage {stage} has an empty or oversized prompt.")
+        if "role" in packet:
+            guidance = f"Team role: {packet['role']}. " + guidance
         if "schema_repair" in packet:
             guidance += " The schema_repair field gives a format correction."
             if stage not in SESSIONS:

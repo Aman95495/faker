@@ -50,3 +50,43 @@ class OwnershipTests(unittest.TestCase):
         tester.collect.return_value = ({}, [])
         self.team.sync("implementer")
         self.assertFalse(path.exists())
+
+    def test_two_workers_then_single_owner_repair(self):
+        from goose.runner.pipeline import pipeline, PLAN_STAGES
+
+        files = {"tester": {"tests/check.py": "assert True"}, "implementer": {"faker/code.py": "x = 1"}}
+        spaces = {}
+        for role in files:
+            root = self.root / role
+            root.mkdir()
+            space = Mock(root=root, peer_paths=set())
+            space.collect.side_effect = lambda role=role: (files[role], [])
+            space.summary.return_value = {}
+            spaces[role] = space
+        self.checks.workspace.side_effect = [spaces["tester"], spaces["implementer"]]
+        self.checks.side_effect = [({"full 1": "failed"}, {"full 1": "assertion"}),
+                                   ({"full 1": "passed"}, {})]
+        settings = dict(self.team.settings, focused=[], full=[["test"]])
+        calls = []
+
+        def ask(stage, packet, workspace=None):
+            calls.append(stage)
+            if stage == "swarm/coordinate":
+                target = "both" if packet["round"] == 1 else "implementer"
+                return dict(status="ok", points=[target, "Fix the issue"], paths=[])
+            if stage == "swarm/implementer":
+                self.assertTrue((spaces["implementer"].root / "tests/check.py").exists())
+                if packet["round"] == 2:
+                    self.assertIn("full 1", packet["failed_checks"])
+                    files["implementer"]["faker/code.py"] = "x = 2"
+            return dict(status="ok", points=["Worked"], paths=[])
+
+        with patch("goose.runner.pipeline.context", return_value=({"faker/code.py": "x"}, [])):
+            result, outcome = pipeline(self.tree, settings, "Test and fix", ask, self.checks,
+                                       state={"mode": "swarm"})
+        self.assertEqual(outcome, "passed")
+        self.assertEqual(calls[:len(PLAN_STAGES)], list(PLAN_STAGES))
+        self.assertEqual(calls.count("swarm/tester"), 1)
+        self.assertEqual(calls.count("swarm/implementer"), 2)
+        self.assertEqual(result["files"]["faker/code.py"], "x = 2")
+        self.assertEqual(len(result["history"]), 2)

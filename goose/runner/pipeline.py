@@ -496,6 +496,11 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
         raise
     handoffs, feedback, failures = restore(saved, evidence)
     state.update(handoffs=handoffs, feedback=feedback, failures=failures)
+    team = None
+    if state.get("mode") == "swarm":
+        from goose.runner.swarm import Team
+
+        team = Team(checks, settings)
     packet = {
         "task": task,
         "evidence": evidence,
@@ -516,7 +521,12 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
             )
             log("stage", f"{stage} restored")
             continue
-        result = model_stage(stage, stage, packet, ask, lambda reply: handoff(reply, evidence))
+        request = packet
+        if team:
+            request = dict(packet, role=team.config["roles"][stage], messages=team.messages[-8:])
+        result = model_stage(stage, stage, request, ask, lambda reply: handoff(reply, evidence))
+        if team and result["status"] == "ok":
+            team.send(stage, request["role"], "team", result["points"], result["paths"], 0)
         finish_handoff(stage, result)
         log("stage", f"{stage} {result['status']}")
         if result["status"] != "ok":
@@ -532,7 +542,7 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
         review_step = "change-review" if attempt == 1 else f"change-review-{attempt}"
         verify_step = "verification" if attempt == 1 else f"verification-{attempt}"
         # One workspace for the whole run: each repair session continues from the files the last one left.
-        workspace = workspace or checks.workspace()
+        workspace = workspace or team or checks.workspace()
         session_packet = dict(
             packet,
             evidence={path: excerpt for path, excerpt in evidence.items() if path in chosen},
@@ -542,11 +552,18 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
             review=feedback,
         )
         try:
-            reply = model_stage(edit_step, edit, session_packet, ask, session_result, workspace=workspace)
+            if team:
+                reply = team.execute(edit_step, session_packet, ask, attempt)
+                if reply["status"] in ("revise", "unsafe"):
+                    state["unsafe"] = reply["status"] == "unsafe"
+                    finish_handoff(edit_step, reply)
+                    return None, "coordinator " + reply["status"]
+            else:
+                reply = model_stage(edit_step, edit, session_packet, ask, session_result, workspace=workspace)
         except (InvalidAnswer, TransientError) as exc:
             # An unusable final message or a provider outage after the retries: the files the session left still
             # count below. With no files there is nothing to judge, so a provider outage still ends the run.
-            if isinstance(exc, TransientError) and not workspace.collect()[0]:
+            if team or (isinstance(exc, TransientError) and not workspace.collect()[0]):
                 raise
             reply = {"status": "ok", "points": [], "error": str(exc)[:280]}
         if reply["status"] == "needs_clarification":
@@ -600,6 +617,8 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
             ask,
             lambda reply: handoff(reply, {*evidence, *files}),
         )
+        if team and review["status"] != "unsafe":
+            team.send(review_step, "reviewer", "orchestrator", review["points"], review["paths"], attempt)
         finish_handoff(review_step, review)
         log("stage", f"change-review {review['status']}")
         if review["status"] in ("unsafe", "needs_clarification"):
@@ -658,6 +677,7 @@ def save_checkpoint(path, task, clarifications, state, outcome):
     """Write what a later run may resume from. Only data already shown on the public dashboard is kept."""
     checkpoint = {
         "version": CHECKPOINT_VERSION,
+        "mode": state.get("mode", "single"),
         "task": task,
         "clarifications": clarifications,
         "handoffs": state.get("handoffs", {}),
@@ -694,7 +714,10 @@ def main():
     clarifications = saved.get("clarifications", [])[-4:] + ([reply] if reply else [])
     saved["clarifications"] = clarifications
     tree = BaseTree(base)
-    state, result, outcome = {}, None, "stopped by an error"
+    mode = saved.get("mode", "single") if resume else os.environ.get("GOOSE_MODE") or "single"
+    if mode not in ("single", "swarm"):
+        raise Refusal("Unknown workflow mode.")
+    state, result, outcome = {"mode": mode}, None, "stopped by an error"
     try:
         with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"], prefix="goose-") as directory:
             temp = Path(directory)

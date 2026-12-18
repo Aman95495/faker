@@ -54,7 +54,8 @@ def review_round(tree, settings, info, guidance, ask, checks):
         instruction += json.dumps(changes, ensure_ascii=False)
         if text_error(instruction):
             raise Refusal("Review task exceeds the task limit.")
-        candidate, outcome = pipeline(tree, settings, instruction, ask, checks)
+        candidate, outcome = pipeline(tree, settings, instruction, ask, checks,
+                                      state={"mode": os.environ.get("GOOSE_MODE") or "single"})
         if outcome == "passed":
             result_manifest(candidate, tree, settings)
             diff = candidate_diff(tree, candidate["files"])

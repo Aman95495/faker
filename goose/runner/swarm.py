@@ -82,3 +82,41 @@ class Team:
             target.write_bytes(text.encode())
         space.peer_paths = set(peer_files)
         return space
+
+    def collect(self):
+        return self.integrated()
+
+    def execute(self, stage, packet, ask, attempt):
+        from goose.runner.pipeline import handoff, model_stage, session_result
+        from goose.runner.agents import MalformedObservations
+
+        def route(reply):
+            decision = handoff(reply, packet["evidence"])
+            if decision["status"] == "ok" and decision["points"][0] not in ("tester", "implementer", "both"):
+                raise MalformedObservations("First point must be tester, implementer or both.")
+            return decision
+
+        if time.monotonic() >= self.deadline:
+            raise Refusal("Swarm editing deadline reached. Time reserved for verification.")
+        work = dict(packet, test_paths=self.config["test_paths"], messages=self.messages[-8:], round=attempt)
+        decision = model_stage(stage, "swarm/coordinate", work, ask, route)
+        if decision["status"] != "ok":
+            return decision
+        target = decision["points"][0]
+        roles = ["tester", "implementer"] if target == "both" else [target]
+        for role in roles:
+            if time.monotonic() >= self.deadline:
+                raise Refusal("Swarm editing deadline reached.")
+            self.send(stage, "orchestrator", role, decision["points"], decision["paths"], attempt)
+            space = self.sync(role)
+            request = dict(work, assignment=decision, messages=self.messages[-8:], role=role)
+            result = model_stage(stage, "swarm/" + role, request, ask, session_result, workspace=space)
+            if result["status"] == "needs_clarification":
+                return result
+            files, actions = space.collect()
+            notes = result["points"] + [line for line in actions if line.startswith("run_tests ")][-2:]
+            recipient = "implementer" if role == "tester" and target == "both" else "orchestrator"
+            self.send(stage, role, recipient, notes, sorted(files), attempt)
+        files, _ = self.integrated()
+        emit(stage, "active", f"Integrated {len(files)} files from isolated workspaces")
+        return {"status": "ok" if files else result["status"], "points": decision["points"][1:]}

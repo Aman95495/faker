@@ -47,3 +47,7 @@ A local work module triages questions, uses the existing pipeline for actionable
 ## Swarm phase 1 · File ownership
 
 Independent temporary checkouts share validated peer changes. The editor tools and integrator both enforce ownership. Local tests cover conflicting assignments, the combined six-file limit and removal of peer scratch files.
+
+## Swarm phase 2 · Coordination
+
+The configured planning roles exchange bounded messages. The coordinator selects tester, implementer or both. A local simulated run exercised both writers, then routed a failing check to one owner and verified the combined candidate. Model sessions run sequentially under shared pacing.
