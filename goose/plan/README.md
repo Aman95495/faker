@@ -19,3 +19,5 @@ Goose takes a maintenance request, works on a temporary copy of the project in G
 **Reading locally** — Open this file in Markdown Preview in VS Code. The three diagrams are ordinary SVG files and open independently. [Current execution](03-execution.svg) · [Swarm coordination](06-coordination.svg)
 
 **Maintaining the guide** — Treat this folder as the project record. For every change, update the affected chapter and diagram, then add an entry to [the history](08-history.md) in the same change. Keep proposals labeled until the corresponding behavior is available. Use [the runner README](../README.md) for the quick reference.
+
+[10 · Workflow redesign and evaluation checklist](10-delivery.md)
