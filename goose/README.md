@@ -7,6 +7,8 @@ Run from the repository root in any Bash terminal, including VS Code.
 ```sh
 bash goose/run.sh 'Describe one public, benign maintenance task'
 bash goose/run.sh --swarm 'Coordinate a regression test and behavior fix'
+bash goose/run.sh --pr 12                         # manually address PR feedback
+bash goose/run.sh --swarm --pr 12                 # same PR with coordinated workers
 bash goose/run.sh -f docs/task.md                   # the file is the task
 bash goose/run.sh -f spec.md -f notes.md 'Extra'    # text first, then each file as an attachment
 bash goose/run.sh --files 'spec.md notes.md'        # space-separated list, used by the VS Code task
@@ -15,7 +17,7 @@ bash goose/run.sh --resume 123456789 'Use en_US'    # continue a stopped run wit
 
 Tasks can be multi-line Markdown up to 12,000 characters, and answers up to 4,000. Without text, the first file is the task and the remaining files are appended as attachments. The publisher shortens the first nonblank task line to at most 72 characters and prefixes it with `Goose:` or `Tests failing:`. In VS Code, use **Terminal → Run Task** and choose one of the `Goose:` tasks: run a typed task, run the open file, run several files, or resume a run.
 
-The launcher uses the current branch's pushed runner and watches its exact GitHub Actions run. The candidate always starts from the repository's default branch at a pinned commit. The terminal shows the run link, stage progress, final outcome and any draft PR link.
+The launcher uses the current branch's pushed runner and watches its exact GitHub Actions run. New tasks start from the pinned default branch. Review rounds use the latest head of the selected same-repository PR. See [the review guide](plan/09-pr-feedback.md). The terminal shows the run link, stage progress, final outcome and any draft PR link.
 
 ## Install in another repository
 

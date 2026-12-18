@@ -1,17 +1,17 @@
 # 09 · Proposed follow-up on an existing pull request
 
-**Proposed behavior for both workflows.** The developer supplies the intent, task and constraints. Goose opens a draft with the change, execution summary and test evidence. The developer reviews the diff and submits comments. In each follow-up round, Goose works on the same PR branch and **replies in each relevant GitHub review thread**. The developer can ask for further changes as often as needed.
+**Implemented locally for both workflows. Hosted verification pending.** The developer supplies the intent, task and constraints. Goose opens a draft with the change, execution summary and test evidence. The developer reviews the diff and submits comments. In each follow-up round, Goose works on the same PR branch and **replies in each relevant GitHub review thread**. The developer can ask for further changes as often as needed.
 
 Goose leaves conversations open. A developer who can reply but cannot resolve threads can still participate in every round. An authorized human decides whether to resolve threads, approve, merge, close or continue the PR.
 
-## Proposed commands
+## Commands
 
 ```bash
 bash goose/run.sh --pr 12
 bash goose/run.sh --swarm --pr 12
 ```
 
-The first command starts a review round with the default single workflow. The second uses the [proposed swarm](06-swarm.md). Both may take extra guidance. Start with explicit dispatch once per review round on open feature PRs in the same repository, including manually created PRs. Only feedback from users with push access directs work. Replies are automatic within that run. A bot reply never triggers another run. The PR number identifies the branch, diff and conversation. Checkpoint resume remains a separate operation.
+The first command starts a review round with the default single workflow. The second uses the [swarm](06-swarm.md). Both may take extra guidance. Start with explicit dispatch once per review round on open feature PRs in the same repository, including manually created PRs. Only feedback from users with push access directs work. Replies are automatic within that run. A bot reply never triggers another run. The PR number identifies the branch, diff and conversation. Checkpoint resume remains a separate operation.
 
 ```mermaid
 flowchart TD

@@ -407,6 +407,11 @@ def main():
         raise Refusal("Candidate digest differs from the tested artifact.")
     tree = BaseTree(base)
     data = json.loads(payload)
+    if os.environ.get("GOOSE_PR"):
+        from goose.runner.update import publish_review
+
+        bounded("publish", lambda _: publish_review(tree, data))
+        return
     failed = result_manifest(data, tree, config())
     try:
         bounded("publish", lambda _: publish(tree, data, failed))

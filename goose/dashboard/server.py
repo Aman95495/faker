@@ -1,6 +1,7 @@
 """Serve one capability-protected, loopback dashboard for a single GitHub run."""
 
 import io
+import os
 import json
 import re
 import secrets
@@ -68,7 +69,9 @@ class Watcher:
         self.run = run
         self.task = safe_text(task, MAX_TASK + 100)
         self.root = f"repos/{repo}/actions/runs/{run}"
+        pr = os.environ.get("GOOSE_PR", "")
         self.state = {
+            "review": int(pr) if pr.isdecimal() else None,
             "status": "queued",
             "conclusion": "",
             "jobs": [],
@@ -149,7 +152,8 @@ class Watcher:
         if run["status"] == "completed":
             if self.finished is None:
                 self.finished = time.monotonic()
-            self.final_draft()
+            if not self.state["review"]:
+                self.final_draft()
         else:
             self.finished = None
 
@@ -346,7 +350,7 @@ def follow(url):
         if data["status"] == "completed":
             if done is None:
                 done = time.monotonic()
-            if data["draft"] or time.monotonic() > done + 15:
+            if data.get("review") or data["draft"] or time.monotonic() > done + 15:
                 if data["draft"]:
                     print(f"Goose draft: {data['draft']}", flush=True)
                 print(f"Goose outcome: {data['conclusion']}", flush=True)

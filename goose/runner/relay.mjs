@@ -12,6 +12,8 @@ const args = phase === "work"
   ? ["-m", "goose.runner.pipeline", "project-base", join(temp, "goose-candidate.json"), join(temp, "goose-checkpoint.json")]
   : ["-m", "goose.runner.publish", "project-base", join(temp, "goose-artifact", "goose-candidate.json"), process.env.TESTED_DIGEST];
 
+if (phase === "work" && process.env.GOOSE_PR) args.splice(0, args.length, "-m", "goose.runner.review");
+
 const directory = await mkdtemp(join(temp, "goose-progress-"));
 const spool = join(directory, "progress.ndjson");
 await writeFile(spool, "");

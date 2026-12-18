@@ -33,6 +33,7 @@ class Threads(unittest.TestCase):
         self.assertIsNone(pending(thread, bool))
 
     def test_reviewer_and_content_checks(self):
+        self.assertIsNone(pending(conversation(human("Looks good!")), bool))
         self.assertIsNone(pending(conversation(), lambda login: False))
         self.assertIsNone(pending(conversation(dict(human(), state="PENDING")), bool))
         with self.assertRaises(Refusal):

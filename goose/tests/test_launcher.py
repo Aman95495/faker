@@ -41,6 +41,11 @@ esac""")
         self.assertEqual(result.returncode, status, result.stderr)
         return capture.read_text().split("\0") if capture.exists() else []
 
+    def test_manual_review_dispatch(self):
+        self.assertIn("inputs[pr]=12", self.launch("--swarm", "--pr", "12"))
+        self.assertFalse(self.launch("--pr", "12", "--resume", "33", status=2))
+        self.assertFalse(self.launch("--pr", "12;exit", status=2))
+
     def test_modes_and_literal_data(self):
         task = "Don't execute $(touch surprise) or *"
         self.assertIn("inputs[mode]=single", self.launch(task))

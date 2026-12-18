@@ -54,6 +54,10 @@ In VS Code select **Terminal → Run Task**. Choose **Goose: run a task**, **Goo
 
 Use `--single` or omit the flag for the existing workflow. Use `bash goose/run.sh --swarm -f task.md` for coordinated specialists. Resume inherits the checkpoint mode. For another project, set the tester’s file patterns and planning roles in [swarm.yml](../swarm.yml).
 
+## Run a review round
+
+Use `bash goose/run.sh --pr 12` or `bash goose/run.sh --swarm --pr 12 'Preserve the public API.'` with the actual PR number. This targets the current PR head, including previous human commits. Submitted inline threads, review summaries and general comments from people with push access are eligible. Common standalone acknowledgments and bot messages are skipped. Each round is manual. See [the review cycle](09-pr-feedback.md).
+
 ## Follow the result
 
 Open the local dashboard URL printed by the command. Save the GitHub run link for later. Inspect any draft’s base commit, file diff, check outcomes and attempt history. A draft marked **Tests failing** needs more work. The runner never approves or merges it.

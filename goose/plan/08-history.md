@@ -59,3 +59,7 @@ Added explicit modes with single as the default and checkpoint inheritance. Fixt
 ## Swarm phase 4 · Dashboard
 
 The metro map now includes an expandable six-role roster and message timeline when swarm events arrive. JavaScript tests cover message parsing and incomplete payloads. Browser and hosted verification are pending.
+
+## Review phase 4 · Dispatch
+
+Both modes accept --pr with optional guidance. The work job pins the PR head, uses trusted setup code and passes a hashed result to the separate publisher. Dashboard links identify existing PRs. Local tests covered CLI options, conflicting resume inputs and acknowledgment filtering.

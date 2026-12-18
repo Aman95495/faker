@@ -7,6 +7,8 @@ import re
 from goose.runner.progress import safe_text, text_error
 from goose.runner.publish import Refusal, api
 
+ACK = re.compile(r"\s*(?:lgtm|looks good(?: to me)?|thanks|thank you|approved|nice|great|ok|okay|done|👍|✅)[.! 👍✅]*", re.I)
+
 COMMENT = """
   id databaseId body lastEditedAt state author { login __typename }
 """
@@ -93,6 +95,8 @@ def pending(thread, authorized, delivered=()):
                 delivered.add(marker[1])
         elif author.get("__typename") == "User" and authorized(author["login"]):
             history.append(comment)
+    if history and ACK.fullmatch(history[-1]["body"]):
+        return None
     if not history:
         return None
     key = fingerprint([thread["id"], history])
@@ -138,6 +142,8 @@ def discussions(repository, number, authorized):
         for item in items:
             author = item.get("user") or {}
             body = item.get("body") or ""
+            if ACK.fullmatch(body):
+                continue
             if not body.strip() or author.get("type") != "User" or not authorized(author["login"]):
                 continue
             if kind == "pullrequestreview" and item["state"] not in ("APPROVED", "CHANGES_REQUESTED", "COMMENTED"):

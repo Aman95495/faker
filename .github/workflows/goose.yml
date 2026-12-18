@@ -4,6 +4,9 @@ run-name: ${{ inputs.resume && format('Goose resume of run {0}', inputs.resume) 
 'on':
   workflow_dispatch:
     inputs:
+      pr:
+        description: Open PR number for a manual review round
+        type: string
       mode:
         description: Execution strategy (resume inherits the saved mode)
         type: choice
@@ -33,6 +36,8 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
+      issues: read
     outputs:
       base: ${{ steps.base.outputs.sha }}
       digest: ${{ steps.pipeline.outputs.candidate_sha256 }}
@@ -42,6 +47,7 @@ jobs:
     steps:
       - name: Verify dispatch
         env:
+          REVIEW_NUMBER: ${{ inputs.pr }}
           EXPECTED_RUNNER: ${{ inputs.runner_sha }}
           PRIVATE_REPO: ${{ github.event.repository.private }}
           RESUME: ${{ inputs.resume }}
@@ -50,6 +56,9 @@ jobs:
           [[ "$PRIVATE_REPO" == false ]] || { echo 'Goose error: this runner accepts only public repositories'; exit 1; }
           [[ -z "$EXPECTED_RUNNER" || "$EXPECTED_RUNNER" == "$GITHUB_SHA" ]] ||
             { echo 'Goose error: the dispatch branch moved before checkout'; exit 1; }
+          if [[ -n "$REVIEW_NUMBER" ]]; then
+            [[ "$REVIEW_NUMBER" =~ ^[1-9][0-9]{0,9}$ && -z "$RESUME" ]] || exit 1
+          fi
           if [[ -n "$RESUME" ]]; then
             [[ "$RESUME" =~ ^[1-9][0-9]*$ ]] || { echo 'Goose error: resume must be a run ID'; exit 1; }
             # Only a finished, manually dispatched run of this repository can provide a checkpoint.
@@ -60,9 +69,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Read submitted PR feedback and pin its branch
+        id: review
+        if: inputs.pr != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GOOSE_PR: ${{ inputs.pr }}
+        run: python3 -B -m goose.runner.feedback
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.repository.default_branch }}
+          ref: ${{ steps.review.outputs.head || github.event.repository.default_branch }}
           path: project-base
           persist-credentials: false
       - name: Pin tested base
@@ -72,7 +88,7 @@ jobs:
           [[ "$base" =~ ^[0-9a-f]{40}$ ]]
           echo "sha=$base" >> "$GITHUB_OUTPUT"
           echo "artifact=goose-candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
-          echo "Goose check: pinned default-branch base $base"
+          echo "Goose check: pinned project base $base"
       - name: Download the resumed run's checkpoint
         if: inputs.resume != ''
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -114,6 +130,7 @@ jobs:
         with:
           phase: work
         env:
+          GOOSE_PR: ${{ inputs.pr }}
           GOOSE_MODE: ${{ inputs.mode }}
           GOOSE_TASK: ${{ inputs.task }}
           GOOSE_ANSWER: ${{ inputs.answer }}
@@ -145,11 +162,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
-      group: goose-publish-${{ github.run_id }}
+      group: goose-publish-${{ inputs.pr || github.run_id }}
       cancel-in-progress: false
     permissions:
       contents: write
       pull-requests: write
+      issues: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -174,6 +192,7 @@ jobs:
           phase: publish
         env:
           GH_TOKEN: ${{ github.token }}
+          GOOSE_PR: ${{ inputs.pr }}
           TESTED_DIGEST: ${{ needs.work.outputs.digest }}
       - name: Report failing checks after preserving the reviewed draft
         if: needs.work.outputs.tests_failing == 'true'

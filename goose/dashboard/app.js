@@ -286,7 +286,10 @@ function start() {
 
   function details(stage, box) {
     const merged = new Map();
-    for (const event of stage.events) for (const detail of event.details || []) merged.set(detail.title, detail.text);
+    for (const event of stage.events) for (const detail of event.details || []) {
+      const title = detail.title === "Reply" ? event.message : detail.title;
+      merged.set(title, detail.text);
+    }
     const response = G.json(merged.get("Validated model response") || "");
     if (response && Array.isArray(response.points)) {
       box.append(el("h3", "", `Answer: ${String(response.status || "").replace("_", " ")}`));
@@ -446,6 +449,9 @@ function start() {
     let tone = "";
     if (model.live && model.current) [text, tone] = [`Running: ${where}`, "live"];
     else if (model.live && data.status === "in_progress") [text, tone] = ["Starting the runner", "live"];
+    else if (!model.live && data.review) {
+      [text, tone] = data.conclusion === "success" ? ["Review round finished", "good"] : ["Review round stopped", "bad"];
+    }
     else if (!model.live && model.question) [text, tone] = ["Waiting for your answer", "ask"];
     else if (!model.live && data.draft && data.conclusion === "success") [text, tone] = ["Draft ready for review", "good"];
     else if (!model.live && data.draft) [text, tone] = ["Draft opened with failing checks", "bad"];
@@ -456,6 +462,7 @@ function start() {
     $("links").replaceChildren();
     link($("links"), "GitHub run", data.run_url);
     link($("links"), "Draft pull request", data.draft);
+    if (data.review) link($("links"), "Review PR #" + data.review, data.run_url.split("/actions/")[0] + "/pull/" + data.review);
     $("f-stations").textContent = `${model.passed} of ${model.total}`;
     const actions = $("f-actions");
     actions.textContent = String(model.tools.length);
@@ -465,7 +472,7 @@ function start() {
     $("jobs").replaceChildren();
     for (const job of data.jobs || []) link($("jobs"), `${job.name}: ${job.conclusion || job.status}`, job.url);
     if (!(data.jobs || []).length) $("jobs").append(el("span", "empty", "Not started yet."));
-    const question = model.question;
+    const question = !data.review && model.question;
     $("question").hidden = !question;
     if (question) {
       $("question-text").textContent = question.events.at(-1)?.message || "";
