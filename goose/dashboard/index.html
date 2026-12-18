@@ -128,7 +128,7 @@ aside section{margin-bottom:26px}aside h2{font-size:17px;margin:0 0 10px}
   <div class="wrap">
     <strong>Goose needs your answer</strong>
     <span id="question-text"></span>
-    <span>Answer by resuming this run in a fresh runner. Planning that already passed is restored.</span>
+    <span>Answer by resuming this run in a fresh runner. Valid planning steps carry over. Editing starts from a fresh checkout.</span>
     <code id="question-command"></code>
   </div>
 </div>
@@ -146,7 +146,7 @@ aside section{margin-bottom:26px}aside h2{font-size:17px;margin:0 0 10px}
           <li><span class="sw" style="--z:var(--plan)"></span>Plan line: a model thinks, with no tools</li>
           <li><span class="sw" style="--z:var(--build)"></span>Build line: the agent edits in a sandbox</li>
           <li><span class="sw" style="--z:var(--prove)"></span>Prove line: review and the runner's own checks</li>
-          <li><span class="sw" style="--z:var(--repair)"></span>Repair loop: used only when review or checks fail</li>
+          <li><span class="sw" style="--z:var(--repair)"></span>Repair loop: used for invalid edits, review findings or failed checks</li>
           <li><span class="sw dash"></span>Track not reached yet</li>
           <li><span class="sw dot live" style="--z:var(--plan)"></span>Working now; the token rides here</li>
           <li><span class="sw dot fill" style="--z:var(--prove)"></span>Passed</li>

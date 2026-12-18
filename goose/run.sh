@@ -81,7 +81,7 @@ echo "Run: https://github.com/$repo/actions/runs/$run"
 finish() {
   # A run without a draft (question, stop or error) can continue from its checkpoint in a new run.
   if [[ $2 != drafted ]]; then
-    echo "Continue this run: bash goose/run.sh --resume $run \"your answer or guidance\"" >&2
+    echo "If goose-checkpoint is available, resume with: bash goose/run.sh --resume $run \"your answer or guidance\"" >&2
   fi
   exit "$1"
 }

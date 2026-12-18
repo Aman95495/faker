@@ -6,7 +6,7 @@ const Goose = (() => {
   const TOOL_LINE = /^(list_files|search|read_file|replace_in_file|create_file|delete_file|run_tests) (.*?): (.*)$/s;
   const STATE_LABEL = { upcoming: "Upcoming", active: "Working", retrying: "Retrying", succeeded: "Passed", failed: "Failed", skipped: "Not run", clarification: "Needs your answer", stopped: "Stopped" };
   const KIND_LABEL = { model: "Model step", agent: "Agent session", runner: "Runner check" };
-  const ZONE_CAPTION = { plan: ["Plan", "a model reasons, no tools"], build: ["Build", "agent in a sandbox"], prove: ["Prove", "review and checks"], repair: ["Repair loop", "only if review or checks fail"] };
+  const ZONE_CAPTION = { plan: ["Plan", "a model reasons, no tools"], build: ["Build", "agent in a sandbox"], prove: ["Prove", "review and checks"], repair: ["Repair loop", "invalid edits, review findings or failed checks"] };
   const REPAIR = ["repair-1", "change-review-2", "verification-2", "repair-2", "change-review-3", "verification-3"];
 
   function parseTool(message) {

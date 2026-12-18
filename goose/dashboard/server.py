@@ -189,7 +189,7 @@ FIXED_ABOUT = {
     "change-review": (
         "model",
         "prove",
-        "An independent model reviews the actual diff against the task and plan. It never sees the agent's reasoning.",
+        "A separate model call reviews the diff against the task and plan using the supplied evidence.",
     ),
     "verification": (
         "runner",
@@ -199,7 +199,7 @@ FIXED_ABOUT = {
     "repair": (
         "agent",
         "repair",
-        "Review or checks failed, so the agent gets the exact failures and fixes the root cause in the same workspace.",
+        "The agent uses available validation errors, review findings and check results to repair the same workspace.",
     ),
     "publish": (
         "runner",

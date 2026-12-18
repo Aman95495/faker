@@ -1,8 +1,7 @@
 """Workspace tools for the implement and repair agent sessions, served over MCP stdio.
 
-The agent gets an editor, not a shell: it can list, search and read files, make exact replacements or create files
-inside the configured edit scope, and run the configured focused checks in the same isolated, network-free container
-used for verification. Every write is validated here, so the harness and the model are never trusted with scope.
+The agent can browse files, edit within scope and delete files created during this run.
+Targeted and focused checks use the same container isolation as verification.
 
 Run by a harness as: python3 -B goose/runner/tools.py '<json settings>'
 """

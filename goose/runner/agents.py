@@ -87,7 +87,7 @@ def provider_error(diagnostic):
 
 
 class Agent:
-    """One paced, isolated model call per stage, with shared error classification."""
+    """Pace isolated harness invocations and classify their errors."""
 
     name = "agent"
 
@@ -234,7 +234,7 @@ class Agent:
 
 
 class GooseAgent(Agent):
-    """Block's Goose CLI with any Goose provider, run without tools."""
+    """Run Goose with the workspace extension only for edit and repair sessions."""
 
     name = "goose"
 
@@ -343,10 +343,7 @@ class GooseAgent(Agent):
 
 
 class ClaudeCodeAgent(Agent):
-    """Claude Code in print mode with every tool, MCP server, setting file and memory disabled.
-
-    The whole request travels on stdin, so the model can only answer with text.
-    """
+    """Run Claude Code with built-ins disabled and workspace tools only for edit and repair."""
 
     name = "claude-code"
 
