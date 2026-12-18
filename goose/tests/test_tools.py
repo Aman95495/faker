@@ -190,6 +190,29 @@ class SessionLoopTests(unittest.TestCase):
             (result, outcome), _ = self.run_pipeline(ask, [fixed, fixed], [({"focused 1": "passed"}, {})])
         self.assertEqual((outcome, result["files"]), ("passed", fixed))
 
+    def test_rejected_files_cannot_win_a_second_review_unchanged(self):
+        bad = {"faker/a.py": "pass"}
+        ask = Mock(
+            side_effect=PLAN + [{"status": "ok"}, dict(REVIEW, status="revise"), {"status": "ok"}, {"status": "ok"}]
+        )
+        (result, outcome), checks = self.run_pipeline(
+            ask, [bad, bad.copy(), bad.copy()], [({"focused 1": "passed"}, {})]
+        )
+        self.assertIsNone(result)
+        self.assertIn("no reviewed candidate", outcome)
+        self.assertEqual(checks.call_count, 1)
+        self.assertEqual(sum(c.args[0] == "change-review" for c in ask.call_args_list), 1)
+
+    def test_provider_failure_during_unchanged_repair_stops(self):
+        from goose.runner.progress import TransientError
+
+        bad = {"faker/a.py": "pass"}
+        ask = Mock(
+            side_effect=PLAN + [{"status": "ok"}, dict(REVIEW, status="revise")] + [TransientError("rate limit")] * 3
+        )
+        with patch("goose.runner.progress.time.sleep"), self.assertRaises(TransientError):
+            self.run_pipeline(ask, [bad, bad.copy()], [({"focused 1": "failed"}, {"focused 1": "failure"})])
+
     def test_refusals_show_categories_without_echoing_text(self):
         from goose.runner.tools import summary
 

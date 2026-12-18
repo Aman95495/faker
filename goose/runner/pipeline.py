@@ -666,6 +666,7 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
     prefix = "review/" if review_round else ""
 
     history, files, workspace = [], {}, None
+    rejected = []
     for attempt in range(1, 4):
         log("attempt", f"{attempt} of 3")
         edit = "edit" if attempt == 1 else "repair"
@@ -694,8 +695,12 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
         except (InvalidAnswer, TransientError) as exc:
             # An unusable final message or a provider outage after the retries: the files the session left still
             # count below. With no files there is nothing to judge, so a provider outage still ends the run.
-            if team or (isinstance(exc, TransientError) and not workspace.collect()[0]):
+            if team:
                 raise
+            if isinstance(exc, TransientError):
+                remaining = workspace.collect()[0]
+                if not remaining or remaining == files or remaining in rejected:
+                    raise
             reply = {"status": "ok", "points": [], "error": str(exc)[:280]}
         if reply["status"] == "needs_clarification":
             emit(edit_step, "clarification", "needs clarification: " + " ".join(reply["points"]))
@@ -720,6 +725,15 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
             emit(review_step, "skipped", "No valid candidate to review")
             emit(verify_step, "skipped", "No valid candidate to verify")
             log("attempt", f"{attempt} invalid: {feedback[0]}")
+            continue
+        if proposed in rejected:
+            reason = "The repair repeats an already rejected candidate."
+            emit(edit_step, "failed", reason)
+            emit(review_step, "skipped", "Rejected files have not changed")
+            emit(verify_step, "skipped", "No new candidate to verify")
+            history.append(dict(attempt=attempt, review="invalid", checks={}))
+            feedback = [reason, *feedback[:3]]
+            state["feedback"] = feedback
             continue
         files = proposed
         response = {
@@ -757,6 +771,8 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
         if review["status"] in ("unsafe", "needs_clarification"):
             state["unsafe"] = review["status"] == "unsafe"
             return None, f"change review {review['status']}"
+        if review["status"] == "revise":
+            rejected.append(files.copy())
         feedback = review["points"]
         try:
             results, failures = bounded(verify_step, lambda _: checks(files, attempt))

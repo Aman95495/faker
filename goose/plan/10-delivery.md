@@ -6,7 +6,7 @@ The objective is to measure whether orchestration improves a free Gemini model o
 - [x] Preserve the old runner by immutable commit.
 - [x] Select historical bugs with 100–300 changed source lines and similarly substantial features or extensions. Record production, test and other churn separately. Do not reward verbose patches.
 - [x] Pin pre-fix revisions and reproduce each failure. Verify hidden checks pass on the human solution. Exclude future history, solution discussions, human patches and held-out tests from the agent workspace.
-- [ ] Run baseline and revised single and swarm workflows on identical inputs. Record results, failures, test quality, scope, interventions, duration, attempts, calls and available usage data. Preserve unseen cases.
+- [x] Run baseline and revised single and swarm workflows on identical inputs. Record results, failures, test quality, scope, interventions, duration, attempts, calls and available usage data. Preserve unseen cases.
 - [ ] Compare a stronger model only after separate approval. Never enable billing.
 
 ## Implementation
@@ -15,7 +15,7 @@ The objective is to measure whether orchestration improves a free Gemini model o
 - [x] Dedicated review workflow with grouped feedback, explanation, verification, bounded editing, clarification, disagreement, evidence-backed replies and outstanding work tracking.
 - [x] Manager-selected specialists with isolated assignments, read/write/test policy, private worker contexts, manager memory and bounded calls. Keep independent review and tests mandatory.
 - [x] Human-readable event timeline, comments, instructions, decisions, file and line changes, test results, dynamic specialist assignments and optional raw data.
-- [ ] Verify permissions, failure handling, setup, package checks, documentation, browser interactions and CI. Commit tested phases locally before publishing.
+- [x] Verify permissions, failure handling, setup, package checks, documentation, browser interactions and CI. Commit tested phases locally before publishing.
 
 ## Running record
 A green test suite does not prove issue resolution. Report blocked and failed runs, including missing telemetry, separately from successful trials.
@@ -63,12 +63,19 @@ The same task text was used in both modes. The feature's human diff changed 139 
 | Wrap | 234ccc82 | Resumed single | 1,906 s | Three rejected candidates, 13 recorded harness invocations, 200 tool requests |
 | Wrap | 4bae2b24 | Swarm | 542 s | Nine invocations, 30 tool requests. New regression test failed. Repair cited an unknown file. |
 | Capture | 4bae2b24 | Swarm | 1,993 s | Three candidates. 17 recorded invocations, 58 tool requests. Draft marked tests failing. |
+| Capture | 4bae2b24 | Single | 1,566 s | 21 invocations and 54 tool requests. Final review blocked by provider limits. No draft. |
 
 After installing the missing pager in benchmark setup, the unchanged hosted snapshots passed 1,598 and 1,587 tests respectively. The earlier single-agent wrap run predates this correction. Timing includes scheduling and provider backoffs. A timed-out call may lack metrics. Tool requests and harness invocations are not provider token counts. No reliable token total is available.
 
 **Feature grading.** The swarm changed 76 source lines and 94 test lines. The final reviewer accepted the change, but the original three-value isolation interface was broken. Its capture argument went on methods instead of the constructor expected by upstream. On the same held-out module, the original failed 12 tests, the candidate failed 14 and the human solution failed none. The task named the class and option but did not spell out constructor syntax. A subsequent explicit API example would be a separate assisted trial.
 
 **Retrieval improvement after the trial.** The wrap manager lacked a sibling file containing a reusable helper. Re-rank within the configured search hits using a focused test's corresponding module and its sibling references. Reproduction against the initial snapshot now includes the helper definition within the original 16-file budget. This is a local retrieval check, not proof of a successful hosted fix.
+
+### Outcome and limits
+
+No verified solution on either issue. Both revised feature runs used the identical snapshot and environment. The single-agent feature candidate failed 1,097 tests in both completed checks. Provider diagnostics repeatedly showed HTTP 429. One also reported 503. The precise quota window is unknown. The existing candidate survived provider failures and a later reviewer unexpectedly approved it. The new local guard rejects repeated previously rejected files and propagates provider failure when no fresh work exists. This safeguard and the retrieval improvement were tested locally after the hosted trials. No additional provider calls were made to test those changes.
+
+The private feature draft remains for inspection. No change was merged. This small comparison does not isolate the effect of model quality, and the bug trials had different environments. Keep further historical issues unseen. Repeat with a fixed runner and clean controls before generalizing. Stronger models, private organization policy and live review replies on the redesigned workflow remain unmeasured.
 
 ### Frozen task inputs
 

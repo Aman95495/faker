@@ -151,3 +151,7 @@ A worker duplicated an existing helper while its manager lacked the relevant sib
 ### Readable tool refusals
 
 The feature trial exposed indistinguishable replacement and permission errors. Added fixed safe reason labels for future activity events. Existing event history cannot recover missing reasons.
+
+### Repair consistency
+
+A repeated review of an unsuccessful feature candidate produced a different verdict. The runner now remembers rejected file sets for this run and compares actual content before spending a second review on one. Provider failure without fresh files propagates as a provider error. Tests cover both outcomes.
