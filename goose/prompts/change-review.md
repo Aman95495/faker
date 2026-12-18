@@ -7,6 +7,8 @@ Review the diff against the task, the clarifications and the approved plan hando
 
 For every changed function, list its other parameters and check that each still behaves as before (for example precision, rounding, sign or type options); a silently ignored parameter is Critical. Also check: every changed line traces to the task; leftover scratch or duplicate test files are Important; there is no unrelated reformatting or drive-by refactor; there are no placeholders, TODOs or debug output; and documentation examples match the code's real behavior.
 
+For every new regression test, describe a concrete incorrect implementation it should catch. Trace the setup, state changes and assertions against that implementation. If the assertions could still pass, or if setup resets the behavior being measured, mark the coverage gap Important and request a revision. Check the exact sequence and constraints in the original request.
+
 Verdict:
 - ok: no Critical or Important findings. Points give what the change does and any Minor notes. These points appear in the draft pull request.
 - revise: at least one Critical or Important finding. Points list them most severe first, each as "Severity path: problem - fix".

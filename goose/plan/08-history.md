@@ -99,3 +99,7 @@ The hosted tester passed its targeted check but kept trying to edit documentatio
 ## Link replies to their source
 
 Inline replies use discussion_r followed by the comment number. General comments and review summaries use issuecomment- and pullrequestreview- anchors, matching the URLs returned by GitHub.
+
+## Review the behavior a test proves
+
+A private swarm draft passed the suite yet tested repeatability instead of independence. The tester and reviewer now check the assertions against a plausible broken implementation. Passing checks alone cannot establish that the intended behavior is covered.
