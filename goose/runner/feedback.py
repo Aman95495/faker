@@ -7,7 +7,9 @@ import re
 from goose.runner.progress import safe_text, text_error
 from goose.runner.publish import Refusal, api, check_visibility, config
 
-ACK = re.compile(r"\s*(?:lgtm|looks good(?: to me)?|thanks|thank you|approved|nice|great|ok|okay|done|👍|✅)[.! 👍✅]*", re.I)
+ACK = re.compile(
+    r"\s*(?:lgtm|looks good(?: to me)?|thanks|thank you|approved|nice|great|ok|okay|done|👍|✅)[.! 👍✅]*", re.I
+)
 
 COMMENT = """
   id databaseId body lastEditedAt state author { login __typename }
@@ -117,6 +119,7 @@ def pending(thread, authorized, delivered=()):
         "messages": messages,
     }
 
+
 def rest_pages(path):
     number = 1
     while True:
@@ -138,7 +141,10 @@ def discussions(repository, number, authorized):
             marker = re.search(r"<!-- goose-review:([a-f0-9]{64}) -->$", comment["body"])
             if marker:
                 delivered.add(marker[1])
-    for kind, items in (("issuecomment", comments), ("pullrequestreview", rest_pages(f"{root}/pulls/{number}/reviews"))):
+    for kind, items in (
+        ("issuecomment", comments),
+        ("pullrequestreview", rest_pages(f"{root}/pulls/{number}/reviews")),
+    ):
         for item in items:
             author = item.get("user") or {}
             body = item.get("body") or ""
@@ -154,8 +160,12 @@ def discussions(repository, number, authorized):
             body = body.replace("\r\n", "\n")
             if text_error(body) or safe_text(body, len(body)) != body:
                 raise Refusal("Review feedback contains sensitive or unsupported text. Edit it before retrying.")
-            yield {"kind": kind, "root": item["id"], "key": key,
-                   "messages": [{"author": author["login"], "body": body}]}
+            yield {
+                "kind": kind,
+                "root": item["id"],
+                "key": key,
+                "messages": [{"author": author["login"], "body": body}],
+            }
 
 
 def feedback(repository, number, authorized):
@@ -164,6 +174,7 @@ def feedback(repository, number, authorized):
         if item:
             yield dict(item, kind="discussion_r")
     yield from discussions(repository, number, authorized)
+
 
 def snapshot(repository, number):
     """Pin the target independently of any model-produced output."""
@@ -179,7 +190,8 @@ def snapshot(repository, number):
     pr = api(f"{root}/pulls/{number}")
     head, base = pr["head"], pr["base"]
     if (
-        pr["state"] != "open" or pr["number"] != int(number)
+        pr["state"] != "open"
+        or pr["number"] != int(number)
         or any((side.get("repo") or {}).get("full_name") != repository for side in (head, base))
         or head["ref"] in (repo["default_branch"], base["ref"])
         or not all(re.fullmatch("[0-9a-f]{40}", side["sha"]) for side in (head, base))
@@ -192,20 +204,41 @@ def snapshot(repository, number):
     @lru_cache(maxsize=128)
     def writer(login):
         rights = api(f"{root}/collaborators/{quote(login, safe='')}/permission")
-        return bool((rights.get("user") or {}).get("permissions", {}).get("push"))
+        return rights.get("permission") in ("admin", "write", "maintain") or bool(
+            (rights.get("user") or {}).get("permissions", {}).get("push")
+        )
 
     items = list(feedback(repository, int(number), writer))
     return {
-        "number": int(number), "branch": head["ref"], "head": head["sha"], "base": base["sha"],
-        "target": base["ref"], "items": items, "title": safe_text(pr["title"], 200),
+        "number": int(number),
+        "branch": head["ref"],
+        "head": head["sha"],
+        "base": base["sha"],
+        "target": base["ref"],
+        "items": items,
+        "title": safe_text(pr["title"], 200),
     }
 
 
 def prepare():
     import os
+
     from pathlib import Path
 
     info = snapshot(os.environ["GITHUB_REPOSITORY"], os.environ["GOOSE_PR"])
+    if info["items"]:
+        from goose.runner.publish import allowed_path, matches
+
+        settings = config()
+        files = rest_pages(f"repos/{os.environ['GITHUB_REPOSITORY']}/pulls/{info['number']}/files")
+        changed = {}
+        for file in files:
+            name = file["filename"]
+            if allowed_path(name) and matches(name, settings["edit"]) and file.get("patch"):
+                changed[name] = safe_text(file["patch"], 1500)
+            if len(changed) == 6:
+                break
+        info["diff"] = changed
     path = Path(os.environ["RUNNER_TEMP"]) / "goose-review.json"
     path.write_text(json.dumps(info), encoding="utf-8")
     with open(os.environ["GITHUB_OUTPUT"], "a") as stream:

@@ -494,6 +494,7 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
     except (OSError, Refusal) as error:
         emit(PLAN_STAGES[0], "failed", str(error))
         raise
+    evidence.update(state.get("review_evidence", {}))
     handoffs, feedback, failures = restore(saved, evidence)
     state.update(handoffs=handoffs, feedback=feedback, failures=failures)
     team = None

@@ -1,4 +1,4 @@
-# 06 · Proposed coordinated swarm
+# 06 · Coordinated swarm
 
 **Implemented locally, pending hosted verification.** Specialists use sequential sessions with shared pacing. Concurrent calls and different models per role remain future experiments. The goal is to compare one editing workflow with several cooperating specialists while keeping the same publication controls.
 

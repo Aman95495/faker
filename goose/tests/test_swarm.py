@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -13,7 +14,7 @@ class OwnershipTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        self.tree = Mock(spec=BaseTree, sha="a"*40, entries={}, text=lambda path: None)
+        self.tree = Mock(spec=BaseTree, sha="a" * 40, entries={}, text=lambda path: None)
         self.tree.validate.side_effect = lambda files, settings: BaseTree.validate(self.tree, files, settings)
         self.checks = Mock(tree=self.tree)
         self.team = Team(self.checks, {"edit": ["tests/**/*.py", "faker/**/*.py"]})
@@ -27,6 +28,7 @@ class OwnershipTests(unittest.TestCase):
     def test_integrator_rejects_wrong_owner_and_total_budget(self):
         def files(prefix):
             return {f"{prefix}/example{i}.py": "pass" for i in range(4)}
+
         tester = Mock()
         self.team.workspaces["tester"] = tester
         tester.collect.return_value = (files("faker"), [])
@@ -52,7 +54,7 @@ class OwnershipTests(unittest.TestCase):
         self.assertFalse(path.exists())
 
     def test_two_workers_then_single_owner_repair(self):
-        from goose.runner.pipeline import pipeline, PLAN_STAGES
+        from goose.runner.pipeline import PLAN_STAGES, pipeline
 
         files = {"tester": {"tests/check.py": "assert True"}, "implementer": {"faker/code.py": "x = 1"}}
         spaces = {}
@@ -64,8 +66,7 @@ class OwnershipTests(unittest.TestCase):
             space.summary.return_value = {}
             spaces[role] = space
         self.checks.workspace.side_effect = [spaces["tester"], spaces["implementer"]]
-        self.checks.side_effect = [({"full 1": "failed"}, {"full 1": "assertion"}),
-                                   ({"full 1": "passed"}, {})]
+        self.checks.side_effect = [({"full 1": "failed"}, {"full 1": "assertion"}), ({"full 1": "passed"}, {})]
         settings = dict(self.team.settings, focused=[], full=[["test"]])
         calls = []
 
@@ -82,10 +83,9 @@ class OwnershipTests(unittest.TestCase):
             return dict(status="ok", points=["Worked"], paths=[])
 
         with patch("goose.runner.pipeline.context", return_value=({"faker/code.py": "x"}, [])):
-            result, outcome = pipeline(self.tree, settings, "Test and fix", ask, self.checks,
-                                       state={"mode": "swarm"})
+            result, outcome = pipeline(self.tree, settings, "Test and fix", ask, self.checks, state={"mode": "swarm"})
         self.assertEqual(outcome, "passed")
-        self.assertEqual(calls[:len(PLAN_STAGES)], list(PLAN_STAGES))
+        self.assertEqual(calls[: len(PLAN_STAGES)], list(PLAN_STAGES))
         self.assertEqual(calls.count("swarm/tester"), 1)
         self.assertEqual(calls.count("swarm/implementer"), 2)
         self.assertEqual(result["files"]["faker/code.py"], "x = 2")

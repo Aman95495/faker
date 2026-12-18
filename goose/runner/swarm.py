@@ -11,13 +11,21 @@ def configuration():
     data = json.loads((GOOSE / "swarm.yml").read_text())
     roles = data["roles"]
     if set(roles) != set(PLAN_STAGES) or not set(roles.values()) <= {
-        "researcher", "architect", "orchestrator", "tester", "reviewer"
+        "researcher",
+        "architect",
+        "orchestrator",
+        "tester",
+        "reviewer",
     }:
         raise Refusal("Assign a swarm role to each planning stage in swarm.yml.")
     paths = data["test_paths"]
-    if not isinstance(paths, list) or not paths or any(
-        not isinstance(pattern, str) or not allowed_path(pattern.replace("*", "x").replace("?", "x"))
-        for pattern in paths
+    if (
+        not isinstance(paths, list)
+        or not paths
+        or any(
+            not isinstance(pattern, str) or not allowed_path(pattern.replace("*", "x").replace("?", "x"))
+            for pattern in paths
+        )
     ):
         raise Refusal("Invalid swarm test paths.")
     return data
@@ -39,8 +47,15 @@ class Team:
         self.deadline = time.monotonic() + 45 * 60
 
     def send(self, stage, sender, recipient, points, paths, attempt):
-        record = dict(sender=sender, recipient=recipient, points=points, paths=paths,
-                      round=attempt, id=len(self.messages) + 1, base=self.checks.tree.sha)
+        record = dict(
+            sender=sender,
+            recipient=recipient,
+            points=points,
+            paths=paths,
+            round=attempt,
+            id=len(self.messages) + 1,
+            base=self.checks.tree.sha,
+        )
         self.messages.append(record)
         emit(stage, "active", f"{sender} → {recipient}", [("Team message", json.dumps(record))])
 
@@ -87,8 +102,8 @@ class Team:
         return self.integrated()
 
     def execute(self, stage, packet, ask, attempt):
-        from goose.runner.pipeline import handoff, model_stage, session_result
         from goose.runner.agents import MalformedObservations
+        from goose.runner.pipeline import handoff, model_stage, session_result
 
         def route(reply):
             decision = handoff(reply, packet["evidence"])

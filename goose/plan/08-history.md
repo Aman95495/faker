@@ -23,27 +23,6 @@ The publisher rechecks branch, target and feedback before appending a commit, th
 
 A local work module triages questions, uses the existing pipeline for actionable feedback, and checks the diff against individual requests. Simulated tests cover mixed feedback, empty rounds and failed tests. Publication remains separate.
 
-## Updating the guide
-
-1. Update the chapter describing the behavior. Keep runnable examples in [usage](02-usage.md) and unimplemented commands in the proposal.
-2. Update [the file map](05-files.md) for every new, renamed or removed Goose file. Edit the relevant SVG when the flow changes. Keep illustrations next to their chapters so relative links survive copying the folder.
-3. Record the change below. Distinguish checks performed locally from hosted evidence. Include a failed or skipped check if it affects confidence. Keep secrets, private task text and local dashboard access URLs outside the record.
-4. Preview the Markdown and verify links, then include these updates with the implementation. Keep the quick reference aligned when a command changes.
-
-### Entry template
-
-```markdown
-## YYYY-MM-DD · Short change title
-
-- Status and revision — proposed, implemented locally, under review or merged. Link the commit or PR.
-- User impact — what changed and how to use it.
-- Internals — decisions, affected files and diagrams.
-- Verification — checks, observed results and links to any hosted run or draft.
-- Open work — known gaps and the next decision, if any.
-```
-
-[Back to the guide](README.md)
-
 ## Swarm phase 1 · File ownership
 
 Independent temporary checkouts share validated peer changes. The editor tools and integrator both enforce ownership. Local tests cover conflicting assignments, the combined six-file limit and removal of peer scratch files.
@@ -67,3 +46,28 @@ Both modes accept --pr with optional guidance. The work job pins the PR head, us
 ## Private repository controls
 
 Both modes require a private opt-in, an exact agent identity, dispatch from the default branch and a separate private model secret. Local tests reject unapproved agents and feature-branch dispatch in private repositories. No private content was submitted.
+
+## Integration review
+
+Local validation covered 56 Python tests, dashboard logic, both installed workflow copies, configuration, shell syntax and documentation links. The private demo target uses synthetic feedback and public Faker code only. Organization policy and access inheritance require a separate deployment check.
+
+## Updating the guide
+
+1. Update the chapter describing the behavior. Keep runnable examples in [usage](02-usage.md) and unimplemented commands in the proposal.
+2. Update [the file map](05-files.md) for every new, renamed or removed Goose file. Edit the relevant SVG when the flow changes. Keep illustrations next to their chapters so relative links survive copying the folder.
+3. Record the change below. Distinguish checks performed locally from hosted evidence. Include a failed or skipped check if it affects confidence. Keep secrets, private task text and local dashboard access URLs outside the record.
+4. Preview the Markdown and verify links, then include these updates with the implementation. Keep the quick reference aligned when a command changes.
+
+### Entry template
+
+```markdown
+## YYYY-MM-DD · Short change title
+
+- Status and revision — proposed, implemented locally, under review or merged. Link the commit or PR.
+- User impact — what changed and how to use it.
+- Internals — decisions, affected files and diagrams.
+- Verification — checks, observed results and links to any hosted run or draft.
+- Open work — known gaps and the next decision, if any.
+```
+
+[Back to the guide](README.md)

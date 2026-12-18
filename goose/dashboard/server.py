@@ -1,8 +1,8 @@
 """Serve one capability-protected, loopback dashboard for a single GitHub run."""
 
 import io
-import os
 import json
+import os
 import re
 import secrets
 import subprocess

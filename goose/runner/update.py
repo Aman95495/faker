@@ -71,11 +71,15 @@ def publish_review(tree, payload):
                 {"path": path, "contents": base64.b64encode(value.encode()).decode()}
                 for path, value in candidate["files"].items()
             ]
-            result = graphql(COMMIT, input={
-                "branch": {"repositoryNameWithOwner": repo, "branchName": live["branch"]},
-                "expectedHeadOid": tree.sha, "message": {"headline": message},
-                "fileChanges": {"additions": additions},
-            })
+            result = graphql(
+                COMMIT,
+                input={
+                    "branch": {"repositoryNameWithOwner": repo, "branchName": live["branch"]},
+                    "expectedHeadOid": tree.sha,
+                    "message": {"headline": message},
+                    "fileChanges": {"additions": additions},
+                },
+            )
             head = result["createCommitOnBranch"]["commit"]["oid"]
         verify_commit(repo, tree, head, candidate["files"], message)
 
@@ -88,9 +92,15 @@ def publish_review(tree, payload):
         link = f"{url}#{item['kind']}{root}"
         inline = item["kind"] == "discussion_r"
         endpoint = f"pulls/{number}/comments/{root}/replies" if inline else f"issues/{number}/comments"
-        evidence = f"[Verified commit](https://github.com/{repo}/commit/{head}) · All configured checks passed." if candidate else "No commit was added."
-        body = (f"[Review feedback]({link})\n\n{quoted(answer)}\n\n{evidence} "
-                f"[Run](https://github.com/{repo}/actions/runs/{run})\n\n<!-- goose-review:{key} -->")
+        evidence = (
+            f"[Verified commit](https://github.com/{repo}/commit/{head}) · All configured checks passed."
+            if candidate
+            else "No commit was added."
+        )
+        body = (
+            f"[Review feedback]({link})\n\n{quoted(answer)}\n\n{evidence} "
+            f"[Run](https://github.com/{repo}/actions/runs/{run})\n\n<!-- goose-review:{key} -->"
+        )
         api(f"repos/{repo}/{endpoint}", "POST", {"body": body})
         emit("publish", "active", f"Replied to {link}", [("Reply", answer)])
     print(f"Goose PR: {url}", flush=True)

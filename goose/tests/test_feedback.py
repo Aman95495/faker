@@ -1,4 +1,5 @@
 import unittest
+
 from unittest.mock import patch
 
 from goose.runner.feedback import pending, threads
@@ -6,13 +7,20 @@ from goose.runner.publish import Refusal
 
 
 def human(body="Please move the example."):
-    return dict(id="comment", databaseId=42, state="SUBMITTED", lastEditedAt=None,
-                author={"login": "sam", "__typename": "User"}, body=body)
+    return dict(
+        id="comment",
+        databaseId=42,
+        state="SUBMITTED",
+        lastEditedAt=None,
+        author={"login": "sam", "__typename": "User"},
+        body=body,
+    )
 
 
 def conversation(*comments):
-    return dict(id="thread", path="README.rst", line=5, isResolved=False, isOutdated=False,
-                comments=list(comments or [human()]))
+    return dict(
+        id="thread", path="README.rst", line=5, isResolved=False, isOutdated=False, comments=list(comments or [human()])
+    )
 
 
 def page(nodes, after=None):
@@ -23,8 +31,9 @@ class Threads(unittest.TestCase):
     def test_replies_are_idempotent_but_new_feedback_reopens_work(self):
         thread = conversation()
         key = pending(thread, bool)["key"]
-        bot = dict(human(f"Reply\n<!-- goose-review:{key} -->"),
-                   author={"__typename": "Bot", "login": "github-actions"})
+        bot = dict(
+            human(f"Reply\n<!-- goose-review:{key} -->"), author={"__typename": "Bot", "login": "github-actions"}
+        )
         thread["comments"].append(bot)
         self.assertIsNone(pending(thread, bool))
         thread["comments"].append(dict(human("Move it further down"), id="next"))
@@ -49,7 +58,7 @@ class Threads(unittest.TestCase):
             {"node": {"comments": page([human("Follow-up")])}},
             {"repository": {"pullRequest": {"reviewThreads": page([])}}},
         ]
-        result, = threads("sample/repo", 4)
+        (result,) = threads("sample/repo", 4)
         self.assertEqual(len(result["comments"]), 2)
         self.assertEqual(query.call_count, 3)
 
@@ -62,10 +71,13 @@ class Threads(unittest.TestCase):
         fetch.side_effect = [[item], [review, dict(review, state="DISMISSED")]]
         first, second = discussions("org/repo", 2, bool)
         self.assertNotEqual(first["key"], second["key"])
-        receipt = {"user": {"type": "Bot", "login": "github-actions[bot]"},
-                   "body": f"Thanks\n<!-- goose-review:{first['key']} -->"}
+        receipt = {
+            "user": {"type": "Bot", "login": "github-actions[bot]"},
+            "body": f"Thanks\n<!-- goose-review:{first['key']} -->",
+        }
         fetch.side_effect = [[item, receipt], [review]]
         self.assertEqual(list(discussions("org/repo", 2, bool)), [second])
+
 
 class TargetTests(unittest.TestCase):
     @patch("goose.runner.feedback.api")
@@ -80,8 +92,11 @@ class TargetTests(unittest.TestCase):
         api.side_effect = [repo, pr, branch, {"user": {"permissions": {"push": False}}}]
         collect.side_effect = lambda repo, number, allowed: [1] if allowed("sam") else []
         self.assertEqual(snapshot("sam/repo", 3)["items"], [])
-        for bad in (dict(pr, state="closed"), dict(pr, head=dict(head, repo=None)),
-                    dict(pr, head=dict(head, ref="main"))):
+        for bad in (
+            dict(pr, state="closed"),
+            dict(pr, head=dict(head, repo=None)),
+            dict(pr, head=dict(head, ref="main")),
+        ):
             api.side_effect = [repo, bad]
             with self.assertRaises(Refusal):
                 snapshot("sam/repo", 3)
@@ -93,15 +108,18 @@ class TargetTests(unittest.TestCase):
 class PublisherTests(unittest.TestCase):
     def setUp(self):
         import os
+
         from unittest.mock import Mock
+
         from goose.runner.update import publish_review
 
         env = patch.dict(os.environ, GITHUB_REPOSITORY="sam/repo", GITHUB_RUN_ID="11", GOOSE_PR="3")
         env.start()
         self.addCleanup(env.stop)
         self.item = dict(pending(conversation(), bool), kind="discussion_r")
-        self.info = dict(items=[self.item], number=3, branch="topic", title="Feature", head="a"*40,
-                         target="main", base="b"*40)
+        self.info = dict(
+            items=[self.item], number=3, branch="topic", title="Feature", head="a" * 40, target="main", base="b" * 40
+        )
         self.payload = dict(review=self.info, candidate=None, answers={self.item["key"]: "See this section."})
         self.tree = Mock(sha=self.info["head"], entries={})
         self.run_review = lambda: publish_review(self.tree, self.payload)
@@ -115,7 +133,7 @@ class PublisherTests(unittest.TestCase):
         live.return_value = dict(self.info, items=[])
         self.run_review()
         self.assertEqual(api.call_count, 1)
-        for change in (dict(head="c"*40), dict(base="c"*40), dict(items=[dict(self.item, key="other")])):
+        for change in (dict(head="c" * 40), dict(base="c" * 40), dict(items=[dict(self.item, key="other")])):
             live.return_value = dict(self.info, **change)
             with self.assertRaises(Refusal):
                 self.run_review()
@@ -126,21 +144,29 @@ class PublisherTests(unittest.TestCase):
     @patch("goose.runner.update.snapshot")
     def test_lost_commit_response_rechecks_tree_before_reply(self, live, graphql, api):
         import hashlib
+
         from goose.runner.progress import TransientError
         from goose.runner.publish import config
 
         settings = config()
         checks = {f"{k} {i+1}": "passed" for k in ("focused", "full") for i in range(len(settings[k]))}
-        self.payload["candidate"] = dict(base=self.tree.sha, files={"README.rst": "abc"}, outcome="passed",
-                                         task="Edit", summary=[], history=[dict(attempt=1, review="ok", checks=checks)])
+        self.payload["candidate"] = dict(
+            base=self.tree.sha,
+            files={"README.rst": "abc"},
+            outcome="passed",
+            task="Edit",
+            summary=[],
+            history=[dict(attempt=1, review="ok", checks=checks)],
+        )
         live.return_value = self.info
         graphql.side_effect = TransientError("timeout")
         with self.assertRaises(TransientError):
             self.run_review()
         self.assertEqual(graphql.call_args.kwargs["input"]["expectedHeadOid"], self.tree.sha)
-        live.return_value = dict(self.info, head="c"*40)
-        commit = dict(message="Address review on PR #3 (Goose run 11)", parents=[dict(sha=self.tree.sha)],
-                      tree=dict(sha="tree"))
+        live.return_value = dict(self.info, head="c" * 40)
+        commit = dict(
+            message="Address review on PR #3 (Goose run 11)", parents=[dict(sha=self.tree.sha)], tree=dict(sha="tree")
+        )
         blob = dict(path="README.rst", type="blob", mode="100644", sha=hashlib.sha1(b"blob 3\0abc").hexdigest())
         api.side_effect = [commit, dict(truncated=False, tree=[blob]), {}]
         self.run_review()
@@ -149,14 +175,21 @@ class PublisherTests(unittest.TestCase):
         with self.assertRaises(Refusal):
             self.run_review()
 
+
 class PrivatePolicy(unittest.TestCase):
     def test_private_execution_requires_approved_settings_and_default_branch(self):
         import os
+
         from goose.runner.publish import check_visibility
 
         agent = dict(harness="goose", provider="example", model="internal", key_env="MODEL_KEY")
-        with patch.dict(os.environ, GITHUB_REF="refs/heads/main", GOOSE_DEFAULT_BRANCH="main",
-                        GOOSE_PRIVATE_ENABLED="", GOOSE_PRIVATE_AGENT=""):
+        with patch.dict(
+            os.environ,
+            GITHUB_REF="refs/heads/main",
+            GOOSE_DEFAULT_BRANCH="main",
+            GOOSE_PRIVATE_ENABLED="",
+            GOOSE_PRIVATE_AGENT="",
+        ):
             check_visibility(False, agent)
             with self.assertRaises(Refusal):
                 check_visibility(True, agent)

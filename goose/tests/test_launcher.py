@@ -4,6 +4,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+
 from pathlib import Path
 
 from goose.runner.publish import GOOSE
@@ -14,19 +15,28 @@ class Launcher(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        self.script("git", """case "$1 $2" in
+        self.script(
+            "git",
+            """case "$1 $2" in
   "rev-parse --show-toplevel") pwd ;;
   "remote get-url") echo https://github.com/sample/repo.git ;;
   "symbolic-ref --short") echo feature ;;
   "rev-parse HEAD") echo abc ;;
   "ls-remote --exit-code") printf 'abc\\trefs/heads/feature\\n' ;;
-esac""")
-        self.script("gh", """printf '%s\\0' "$@" > "$CAPTURE"
-echo 987""")
-        self.script("python3", """case "$4" in
+esac""",
+        )
+        self.script(
+            "gh",
+            """printf '%s\\0' "$@" > "$CAPTURE"
+echo 987""",
+        )
+        self.script(
+            "python3",
+            """case "$4" in
   validate) cat >/dev/null ;;
   start) echo http://127.0.0.1:123/run/ ;;
-esac""")
+esac""",
+        )
 
     def script(self, name, body):
         path = self.root / name
@@ -36,8 +46,12 @@ esac""")
     def launch(self, *args, status=0):
         capture = self.root / "args"
         capture.unlink(missing_ok=True)
-        result = subprocess.run(["bash", str(GOOSE / "run.sh"), *args], cwd=self.root, capture_output=True,
-                                env=dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}", CAPTURE=str(capture)))
+        result = subprocess.run(
+            ["bash", str(GOOSE / "run.sh"), *args],
+            cwd=self.root,
+            capture_output=True,
+            env=dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}", CAPTURE=str(capture)),
+        )
         self.assertEqual(result.returncode, status, result.stderr)
         return capture.read_text().split("\0") if capture.exists() else []
 

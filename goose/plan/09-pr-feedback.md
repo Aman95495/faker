@@ -56,6 +56,10 @@ The second request counts as new feedback even though the same thread is still o
 | Blocked or failed checks | Explain what prevented publication and link the run. State that the requested change has not landed. |
 | Resolved, superseded, or already answered with no new feedback | Skip the reply and record the reason in the dashboard. |
 
+## Current limits
+
+A round supports up to 12 outstanding conversations and 18,000 serialized feedback characters. The combined editing task still must fit the 12,000-character task limit. Review context includes bounded excerpts from up to six eligible changed files. Each requested change needs an affirmative diff check. Clarifications and blocked outcomes can produce replies without commits. Provider or infrastructure failures before an answer may require another dispatch. A PR round uses `--pr` again for further feedback. Checkpoint resume applies to new tasks.
+
 ## Implementation boundaries
 
 1. Load workflow code, prompts and configuration from a trusted revision. Treat PR files, descriptions and comments as untrusted data. Never run a reviewed branch’s workflow with publishing credentials. Refuse closed PRs, cross-repository heads, default or protected target heads and unexpected branch identities.
