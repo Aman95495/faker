@@ -131,7 +131,20 @@ const Goose = (() => {
     try { return JSON.parse(text); } catch { return null; }
   }
 
-  return { parseTool, derive, layout, clock, json, STATE_LABEL, KIND_LABEL, ZONE_CAPTION };
+  function messages(events) {
+    const result = [];
+    for (const event of events) {
+      for (const detail of event.details || []) {
+        if (detail.title !== "Team message") continue;
+        const entry = json(detail.text);
+        if (!entry || !Array.isArray(entry.points) || !Array.isArray(entry.paths)) continue;
+        result.push({ ...entry, time: event.time, stage: event.stage });
+      }
+    }
+    return result;
+  }
+
+  return { messages, parseTool, derive, layout, clock, json, STATE_LABEL, KIND_LABEL, ZONE_CAPTION };
 })();
 
 function start() {
@@ -384,7 +397,45 @@ function start() {
     for (const summary of box.querySelectorAll("details summary")) if (open.has(summary.textContent)) summary.parentElement.open = true;
   }
 
+  let lastTeam = "";
+  function teamActivity() {
+    const messages = G.messages(data.events);
+    const key = JSON.stringify(messages);
+    if (!messages.length || key === lastTeam) {
+      $("team").hidden = !messages.length;
+      return;
+    }
+    lastTeam = key;
+    $("team").hidden = false;
+    const roster = $("roles");
+    const timeline = $("messages");
+    timeline.replaceChildren();
+    const roles = ["orchestrator", "researcher", "architect", "tester", "implementer", "reviewer"];
+    for (const role of roles) {
+      let panel = document.getElementById("role-" + role);
+      if (!panel) {
+        panel = el("details");
+        panel.id = "role-" + role;
+        panel.append(el("summary"), el("ul"));
+        roster.append(panel);
+      }
+      const own = messages.filter(m => m.sender === role || m.recipient === role);
+      panel.firstChild.textContent = role + " · " + own.length;
+      panel.lastChild.replaceChildren();
+      for (const m of own) {
+        const text = [m.sender + " → " + m.recipient, ...m.points, ...m.paths].join(" · ");
+        panel.lastChild.append(el("li", "", text));
+      }
+      if (!own.length) panel.lastChild.append(el("li", "", "No messages yet"));
+    }
+    for (const m of messages) {
+      const when = new Date(m.time).toLocaleTimeString();
+      timeline.append(el("li", "", when + " · " + m.sender + " → " + m.recipient + " · " + m.points.join(" ")));
+    }
+  }
+
   function header() {
+    teamActivity();
     const lines = String(data.task || "Goose run").split("\n").filter((line) => line.trim());
     $("task").textContent = (lines[0] || "Goose run").replace(/^[#>*\s-]+/, "");
     $("task-more").hidden = lines.length < 2;

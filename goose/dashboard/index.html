@@ -104,6 +104,11 @@ aside section{margin-bottom:26px}aside h2{font-size:17px;margin:0 0 10px}
 @media(max-width:900px){.top .wrap,.panes .wrap{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:719px){.station{flex-direction:row;width:auto;max-width:calc(100% - 40px);margin-left:-11px;text-align:left;gap:10px}.station.up{flex-direction:row}.station .label{display:grid}.feed li{grid-template-columns:3.2em minmax(0,1fr)}.feed li .verb{grid-column:2}.feed li .what,.feed .res{grid-column:2}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.roster{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:10px;margin:16px 0}
+.roster details{border:1px solid var(--rule);border-top:3px solid var(--plan);padding:12px;border-radius:8px;overflow-wrap:anywhere}
+.roster summary{cursor:pointer;text-transform:capitalize;font-weight:650}
+.roster details[open]{grid-column:1/-1}
+.roster li{padding:6px 0;font-size:.9rem}
 </style>
 <!-- manifest -->
 <script defer src="app.js"></script>
@@ -135,6 +140,12 @@ aside section{margin-bottom:26px}aside h2{font-size:17px;margin:0 0 10px}
 <section class="band mapband" aria-label="Run map">
   <div class="map" id="map"><svg id="track" aria-hidden="true"></svg></div>
   <p class="notice" id="notice" aria-live="polite"></p>
+</section>
+<section class="band" id="team" hidden aria-label="Swarm coordination">
+  <div class="wrap"><h2>Swarm activity</h2>
+    <div class="roster" id="roles"></div>
+    <details><summary>Message timeline</summary><ol id="messages"></ol></details>
+  </div>
 </section>
 <main class="band panes">
   <div class="wrap">

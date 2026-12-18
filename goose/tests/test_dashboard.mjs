@@ -84,3 +84,11 @@ assert.ok(ys.every((y, index) => index === 0 || y > ys[index - 1] || manifest.st
 assert.equal(G.clock(65_000), "1:05");
 assert.equal(G.clock(3_725_000), "1:02:05");
 console.log("Dashboard tool parsing, station states, run figures and metro layout passed.");
+
+const record = {sender: "tester", recipient: "implementer", points: ["<input>"], paths: ["test.py"]};
+const activity = G.messages([{time: 4, stage: "edit", details: [
+  {title: "Team message", text: JSON.stringify(record)}, {title: "Team message", text: "incomplete"}
+]}]);
+assert.equal(activity.length, 1);
+assert.equal(activity[0].points[0], "<input>");
+assert.equal(activity[0].stage, "edit");

@@ -55,3 +55,7 @@ The configured planning roles exchange bounded messages. The coordinator selects
 ## Swarm phase 3 · Dispatch
 
 Added explicit modes with single as the default and checkpoint inheritance. Fixture tests exercised Bash dispatch with files, spaces, shell metacharacters and contradictory flags.
+
+## Swarm phase 4 · Dashboard
+
+The metro map now includes an expandable six-role roster and message timeline when swarm events arrive. JavaScript tests cover message parsing and incomplete payloads. Browser and hosted verification are pending.
