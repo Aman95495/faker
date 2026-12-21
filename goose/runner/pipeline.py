@@ -20,6 +20,7 @@ from goose.runner import contracts
 from goose.runner.agents import (
     HANDOFF_CONTRACT,
     SESSION_CONTRACT,
+    Agent,
     InvalidAnswer,
     MalformedObservations,
     make_agent,
@@ -503,6 +504,8 @@ def model_stage(display, stage, packet, ask, validate, workspace=None):
     emit(display, "active", "Starting the agent session" if workspace else "Preparing the model request", details)
 
     def invoke(correction):
+        if isinstance(ask, Agent):
+            ask.display = display
         paths = dict.fromkeys([*packet["evidence"], *packet.get("changed_paths", [])])
         refs = {f"@{i}": p for i, p in enumerate(paths, 1)}
         request = dict(packet, citation_paths=refs)

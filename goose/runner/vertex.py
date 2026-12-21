@@ -40,12 +40,14 @@ def report_finish(line):
                     if type(usage.get(k)) is int
                 )
                 log("check", f"Vertex finish {reason} {counts}".strip())
+        if isinstance(item.get("usageMetadata"), dict):
+            return item["usageMetadata"]
     except (ValueError, TypeError, AttributeError, RecursionError):
         return
 
 
 @contextmanager
-def vertex_session(env, key, model, schema=None):
+def vertex_session(env, key, model, schema=None, meter=None):
     # Goose speaks the Gemini Developer API. Keep the Vertex key out of its process.
     token = secrets.token_hex(32)
     method = f"{model}:streamGenerateContent?alt=sse"
@@ -77,6 +79,7 @@ def vertex_session(env, key, model, schema=None):
                     return self.send_error(400)
             conn = http.client.HTTPSConnection("aiplatform.googleapis.com", timeout=100)
             started = False
+            usage = None
             try:
                 conn.request(
                     "POST",
@@ -100,14 +103,16 @@ def vertex_session(env, key, model, schema=None):
                     if len(pending) > 131072:
                         pending = b""
                     for line in lines:
-                        report_finish(line)
-                report_finish(pending)
+                        usage = report_finish(line) or usage
+                usage = report_finish(pending) or usage
             except (OSError, http.client.HTTPException):
                 if not started:
                     statuses.append(502)
                     self.send_error(502)
             finally:
                 conn.close()
+                if meter:
+                    meter(usage)
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Stream) as server:
         env.update(GOOSE_PROVIDER="google", GOOGLE_API_KEY=token, GOOGLE_HOST=f"http://127.0.0.1:{server.server_port}")

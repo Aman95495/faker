@@ -15,6 +15,33 @@ The Python runner writes redacted events as newline-delimited JSON. The Node rel
 
 The random local URL grants access to that run. Keep it private. You can close the browser or terminal and reopen the same URL while the separate viewer lives. It expires 30 minutes after observing completion or after two hours if it cannot observe completion. After that use the GitHub run link. Progress and candidate artifacts request one day of retention, checkpoints seven days.
 
+## Read the usage bar
+
+The first row stays visible when you switch between single-agent, swarm and review views. Each dashboard covers one GitHub run attempt. A resume gets its own totals. Compare equivalent tasks and remember to add prior attempts when comparing the cost of a complete solution.
+
+| Display | Meaning |
+|---|---|
+| Estimated model cost | USD for requests with a known price. Excludes GitHub Actions, discounts, credits, tax and any separate services. A dash means the price is unavailable. |
+| Total tokens | Input and output combined. Cached input is part of input. Reasoning tokens are part of output. A partial total has an asterisk. |
+| Elapsed time | GitHub run start to the current browser clock while live, then the recorded run finish. Includes runner setup, tool work, tests and intentional pacing. |
+| API requests or AI sessions | Vertex HTTP requests, including tool turns, or one session per other CLI invocation. The coverage label counts records that supplied token totals. |
+| Retries | Waits and format corrections requested by the runner. The separate repair count describes follow-up editing rounds. Edits count successful write tool actions and can include repeated changes to one file. |
+
+**Usage details** separates stages from individual agent steps. These are two views of the same spend. Do not add them together. For example, a swarm editing stage can include coordination, a test writer and an implementer. A review round can have several triage calls. The terminal also prints a final summary when usage is available.
+
+### Pricing and coverage
+
+[Google's standard global text rates](https://cloud.google.com/model-garden/pricing) for Vertex Gemini 3.8 Flash are recorded in [usage.py](../runner/usage.py). Rates are USD per million tokens.
+
+| Effective date in UTC | Noncached input | Cached input | Output including reasoning |
+|---|---:|---:|---:|
+| Through 31 December 2026 | $0.75 | $0.075 | $3.75 |
+| From 1 January 2027 | $1.50 | $0.15 | $7.50 |
+
+Each Vertex stream contributes its last available [usage record](https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/rest/v1/GenerateContentResponse) once. The runner prices only consistent counts for this model. Check the rate table before relying on future estimates. For other Goose providers the viewer uses CLI token totals when available and leaves price unknown. This includes free-tier keys whose billing status cannot be established from the transcript. Claude Code can report a session cost directly.
+
+The usage feed contains only model and stage identifiers, numeric counts and an event ID. Uploaded duplicates are ignored. Totals survive the rolling event window. Missing batches, interrupted connections or withheld provider metadata can make totals incomplete. A coverage count is relative to events received. Use the provider invoice for exact charges.
+
 ## What to do next
 
 | Signal | Interpretation and action |

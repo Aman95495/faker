@@ -176,3 +176,9 @@ Added an optional private [Vertex provider](02-usage.md#vertex-ai-express-mode).
 - Separated required changes from evidence. Missing files return to repair. The manager must cover pending work with scoped assignments. The dashboard presents file actions and checks. Editing or diff-review clarification triggers fresh planning on resume.
 - PR rounds retain separate excerpts, map every actionable conversation to work and recheck answers affected by another change. Candidate-dependent replies are held together until confirmed.
 - Local verification passed 100 tests on Python 3.12 and 3.15 and again in a separate installation. The dashboard suite, structural file checks and workflow lint passed. Eight scripted bug and feature scenarios used real Git snapshots and workspace writes. Live Gemini, container checks and publication were not rerun for this change.
+
+## 21 December 2026 · Usage across task views
+
+- Added a prominent [usage bar](04-operations.md#read-the-usage-bar) for elapsed time, tokens, estimated cost, requests or sessions, retries, repairs and edits. The detail panel separates stage totals from individual agent steps.
+- Vertex accounting uses the last available usage record from each stream. Other harnesses use reported session totals when available. The viewer labels unknown or partial costs. No model requests are made to measure usage.
+- Verified all three layouts in headless Chrome, verified real Vertex usage while a private single-agent trial was running, and tested rate boundaries, partial reports, duplicate uploads and attempt resets. All 105 tests passed on Python 3.12 and 3.15 and in an independent installation. Swarm and PR usage displays used fixtures.

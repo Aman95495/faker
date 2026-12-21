@@ -148,3 +148,9 @@ const routed = G.derive(manifest, { mode: "swarm", status: "in_progress", events
 assert.equal(routed.stages[0].label, "Manager & specialists");
 assert.equal(routed.byId.has("brainstorm"), false);
 assert.equal(G.derive(manifest, { review: 4, events: [] }).stages[0].label, "Review triage");
+
+assert.equal(G.measured().cost,"—");
+const usage = {units:3,measured:2,priced:2,input:1500,output:140,tokens:1640,nano_usd:1234567};
+assert.deepEqual({...G.measured(usage)}, {cost:"$0.0012 *",tokens:"1,640 *",split:"1,500 in · 140 out"});
+assert.equal(G.measured({...usage,priced:0}).cost,"—");
+assert.equal(G.measured({...usage,units:2,nano_usd:12}).cost,"<$0.0001");

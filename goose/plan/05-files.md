@@ -43,6 +43,7 @@ Local reports in `result/` may include private screenshots and repository links.
 | [pipeline.py](../runner/pipeline.py) | Evidence selection, handoff validation, Docker checks, workspace lifecycle, attempts, checkpoints and candidate output. Start at `main()` then `pipeline()`. |
 | [contracts.py](../runner/contracts.py) | Define stage-specific examples, JSON response schemas and acceptance rules. |
 | [agents.py](../runner/agents.py) | Build requests, invoke Goose or Claude Code, attach editor tools, pace calls and classify responses. |
+| [usage.py](../runner/usage.py) | Validate usage counters, apply reviewed model prices and aggregate task, stage and role totals. |
 | [vertex.py](../runner/vertex.py) | Route a private Gemini stream to Vertex Express using a separate secret. |
 | [tools.py](../runner/tools.py) | Serve constrained editor and test operations over MCP standard input/output. |
 | [progress.py](../runner/progress.py) | Load the flow, validate task text, sanitize events and enforce retry budgets. |
@@ -85,6 +86,7 @@ Keep both workflow copies identical to their templates. Existing VS Code tasks c
 | [test_feedback.py](../tests/test_feedback.py) | Pagination, reviewer filtering, edited feedback and duplicate prevention. |
 | [test_handoffs.py](../tests/test_handoffs.py) | Invalid responses, format correction and immediate safety stops. |
 | [test_harness.py](../tests/test_harness.py) | CLI adapters, prompt escaping, error handling and custom flows. |
+| [test_usage.py](../tests/test_usage.py) | Check streamed usage, cached input, reasoning, unknown rates, CLI metadata and partial totals. |
 | [test_vertex.py](../tests/test_vertex.py) | Check key isolation, request routing, streaming and model rejection with a mock upstream. |
 | [test_progress.py](../tests/test_progress.py) | Backoff, live batches, early job failure and publication retry. |
 | [test_resume.py](../tests/test_resume.py) | Restored handoffs, clarifications, checkpoint validation and prompt limits. |

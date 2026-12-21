@@ -37,6 +37,64 @@ class ViewerTests(unittest.TestCase):
         urlopen.return_value.__enter__.side_effect = lambda: io.StringIO(json.dumps(data))
         self.assertEqual(follow("http://127.0.0.1:1234/example/"), 1)
 
+    @patch.dict(os.environ, GOOSE_PR="")
+    @patch("goose.dashboard.server.gh")
+    def test_usage_survives_event_window_deduplicates_and_resets_on_rerun(self, gh):
+        viewer = Watcher("org/project", "1", "Task")
+        attempt = 1
+        payload = dict(
+            id="one",
+            stage="review/answer",
+            model="example",
+            provider="test",
+            tokens=7,
+            input=5,
+            output=2,
+            nano_usd=5200,
+        )
+        meter = dict(
+            stage="publish",
+            time=1,
+            status="active",
+            message="Model usage",
+            details=[dict(title="Model usage", text=json.dumps(payload))],
+        )
+        retry = dict(stage="publish", time=2, status="retrying", message="retry", details=[])
+        entries = [meter, retry] + [dict(retry, status="active", time=i) for i in range(3, 405)]
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, "w") as archive:
+            archive.writestr("events.ndjson", "\n".join(json.dumps(event) for event in entries))
+
+        def get(path, *args):
+            if path.endswith("/zip"):
+                return stream.getvalue()
+            if "/jobs?" in path:
+                return '{"jobs":[]}'
+            if "/artifacts?" in path:
+                return json.dumps(
+                    [
+                        dict(
+                            artifacts=[
+                                dict(id=i, name=f"goose-progress-1-work-{i}", size_in_bytes=stream.tell())
+                                for i in (1, 2)
+                            ]
+                        )
+                    ]
+                )
+            return json.dumps(dict(run_attempt=attempt, status="in_progress"))
+
+        gh.side_effect = get
+        viewer.poll()
+        viewer.poll()
+        self.assertEqual(len(viewer.state["events"]), 400)
+        self.assertEqual(viewer.state["retries"], 1)
+        self.assertEqual(viewer.state["usage"]["tokens"], 7)
+        self.assertEqual(viewer.state["usage"]["roles"]["review/answer"]["units"], 1)
+        attempt = 2
+        viewer.poll()
+        self.assertNotIn("usage", viewer.state)
+        self.assertEqual(viewer.state["retries"], 0)
+
     def test_redacted_data_and_assets(self):
         self.assertNotIn("placeholder", str(list(records(batch(2)))))
         self.assertIn(b"style.css", page())

@@ -115,6 +115,17 @@ const Goose = (() => {
     };
   }
 
+  function measured(u) {
+    const format = n => n.toLocaleString("en-US");
+    const amount = (u?.nano_usd || 0) / 1e9;
+    const cost = amount && amount < .0001 ? "<$0.0001" : "$" + amount.toFixed(4);
+    return {
+      cost: u?.priced ? cost + (u.priced < u.units ? " *" : "") : "—",
+      tokens: u?.measured ? format(u.tokens) + (u.measured < u.units ? " *" : "") : "—",
+      split: u?.measured && u.input + u.output === u.tokens ? format(u.input) + " in · " + format(u.output) + " out" : "Split unavailable",
+    };
+  }
+
   function clock(ms) {
     const seconds = Math.max(0, Math.round(ms / 1000));
     const hours = Math.floor(seconds / 3600);
@@ -222,6 +233,7 @@ const Goose = (() => {
     return { log, active, tools, swarm };
   }
   return {
+    measured,
     segments,
     messages,
     parseTool,
@@ -915,11 +927,54 @@ function start() {
     main.append(side, center, right);
   }
 
+  $("breakdown").onclick = () => $("usage").showModal();
+  function showUsage() {
+    const u = data.usage, value = G.measured(u);
+    const vertex = u?.provider === "vertex-express";
+    $("spend").textContent = value.cost;
+    $("basis").textContent = !u ? (model.live ? "Awaiting usage" : "Unavailable") :
+      !u.priced ? "No verified price" : u.priced < u.units ? "Partial estimate *" : "USD · model only";
+    $("tokens").textContent = value.tokens;
+    $("split").textContent = u ? value.split : "Input / output";
+    $("calls").textContent = u?.units ?? "—";
+    $("unit").textContent = !u || vertex ? "API requests" : "AI sessions";
+    $("coverage").textContent = u ? u.measured + " of " + u.units + " metered" : "Awaiting records";
+    $("timing").textContent = model.live ? "In progress" : "Final duration";
+    $("retries").textContent = data.retries ?? data.events.filter(e => e.status === "retrying").length;
+    const repairs = Math.max(0,model.attempts-1);
+    $("repairs").textContent = repairs + " repair" + (repairs === 1 ? "" : "s") + " · " + model.edits + " edits";
+    const ledger = $("ledger");
+    ledger.replaceChildren();
+    $("usageNote").textContent = !u ? "No provider usage has been reported for this run." :
+      u.model + " · " + u.provider + ". " + (vertex ?
+        "Standard global text rates. Cached input and reasoning are included in the totals. " :
+        "Session totals from the CLI. Missing pricing is shown as a dash. ") +
+      "Estimates exclude Actions, credits, tax and discounts. An asterisk marks incomplete data. Retries count runner backoffs and format corrections. Repairs are separate.";
+    if (!u) return;
+    if (vertex && u.input + u.output === u.tokens)
+      ledger.append(note(u.cached.toLocaleString("en-US") + " cached input · " + u.thinking.toLocaleString("en-US") + " reasoning tokens"));
+    for (const [label, groups] of [["By stage", u.stages], ["By agent step", u.roles]]) {
+      const table = el("table");
+      const row = (items, tag) => {
+        const tr = el("tr");
+        for (const item of items) tr.append(el(tag, "", String(item)));
+        table.append(tr);
+      };
+      row([label,vertex ? "Calls" : "Sessions","Tokens","Est. USD"],"th");
+      for (const [key, stats] of Object.entries(groups)) {
+        const display = groups === u.stages ? model.byId.get(key)?.label : null;
+        const m = G.measured(stats);
+        row([display || key.replaceAll("-", " "),stats.units,m.tokens,m.cost],"td");
+      }
+      ledger.append(table);
+    }
+  }
+
   function tick() {
     if (!data) return;
     const start = Date.parse(data.started) || data.events[0]?.time;
-    const end = model.live ? Date.now() : data.events.at(-1)?.time;
-    $("elapsed").textContent = "Elapsed  " + (start && end ? G.clock(end - start) : "—");
+    const end = model.live ? Date.now() : Date.parse(data.ended) || data.events.at(-1)?.time;
+    $("elapsed").textContent = (start && end ? G.clock(end - start) : "—");
   }
 
   function render(interaction = false) {
@@ -974,6 +1029,7 @@ function start() {
       : data.conclusion === "success" && !model.question && !exhausted
         ? "succeeded"
         : "failed";
+    showUsage();
     $("stats").textContent = model.attempts
       ? `Attempt ${model.attempts} of 3 · ${model.edits} ${model.edits === 1 ? "edit" : "edits"}`
       : "No editing session";

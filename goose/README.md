@@ -19,6 +19,8 @@ Tasks can be multi-line Markdown up to 12,000 characters, and answers up to 4,00
 
 The launcher uses the current branch's pushed runner and watches its exact GitHub Actions run. New tasks start from the pinned default branch. Review rounds use the latest head of the selected same-repository PR. See [the review guide](plan/09-pr-feedback.md). The terminal shows the run link, stage progress, final outcome and any draft PR link.
 
+The [usage bar](plan/04-operations.md#read-the-usage-bar) stays above every view. It shows estimated model spend, measured tokens, elapsed time, requests or sessions, retries and repairs for this run. Open **Usage details** for the stage and agent breakdown. Missing prices display as a dash. An estimate is not a billing limit.
+
 ## Install in another repository
 
 Everything Goose needs lives in `goose/`. To move it to another repository:

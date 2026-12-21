@@ -18,6 +18,7 @@ from pathlib import Path
 from goose.runner import contracts
 from goose.runner.progress import GOOSE, SECRET, RepairableFormat, TransientError, log
 from goose.runner.publish import Refusal
+from goose.runner.usage import cli_counts, record
 from goose.runner.vertex import vertex_session
 
 HANDOFF_CONTRACT = (
@@ -102,6 +103,7 @@ class Agent:
 
     def __init__(self, temp, settings):
         self.temp = temp
+        self.display = "edit"
         self.settings = settings
         self.tools = Path(os.environ["RUNNER_TEMP"])
         self.next_call = 0
@@ -182,9 +184,13 @@ class Agent:
             log("stage", f"{stage} started")
             try:
                 run = self.run(stage_dir, stage, packet, workspace)
+                if not self.vertex:
+                    record(self.display, stage, self.settings, cli_counts(run.stdout, self.name))
                 # Pace from the end of a call too: a long session must not be followed at once by the next request.
                 self.next_call = max(self.next_call, time.monotonic() + self.settings["pace_seconds"])
             except subprocess.TimeoutExpired as exc:
+                if not self.vertex:
+                    record(self.display, stage, self.settings, {})
                 problem = provider_error(bytes(exc.stderr or b"") + self.diagnostics(stage_dir, None))
                 if workspace and not problem:
                     return {"status": "ok", "points": [], "error": "The session reached its time limit."}
@@ -319,7 +325,13 @@ class GooseAgent(Agent):
         session = nullcontext([])
         if self.vertex:
             schema = None if workspace else contracts.vertex_schema(stage, packet.get("available", ()))
-            session = vertex_session(env, self.key, self.settings["model"], schema)
+            session = vertex_session(
+                env,
+                self.key,
+                self.settings["model"],
+                schema,
+                lambda usage: record(self.display, stage, self.settings, usage),
+            )
         with session as statuses:
             result = subprocess.run(
                 command,

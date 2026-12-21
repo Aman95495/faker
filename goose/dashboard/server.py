@@ -17,6 +17,7 @@ from pathlib import Path
 from urllib.request import urlopen
 
 from goose.runner.progress import FLOW, MAX_ANSWER, MAX_TASK, STAGES, STATUS, safe_text, text_error
+from goose.runner.usage import TITLE, accumulate
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -100,6 +101,8 @@ class Watcher:
             if attempt != self.attempt:
                 self.attempt = attempt
                 self.state["events"] = []
+                self.state.pop("usage", None)
+                self.state["retries"] = 0
                 self.state["draft"] = None
                 self.state.pop("change", None)
                 self.commit = None
@@ -108,6 +111,7 @@ class Watcher:
             # Keep the terminal watcher alive until all available progress batches have drained.
             if run["status"] != "completed":
                 self.state["status"] = run["status"]
+            self.state["ended"] = run.get("updated_at") if run["status"] == "completed" else None
             self.state["started"] = run.get("run_started_at") or run.get("created_at") or ""
             self.state["conclusion"] = run.get("conclusion") or ""
             self.state["jobs"] = [
@@ -146,6 +150,11 @@ class Watcher:
                     identity = json.dumps(entry, sort_keys=True)
                     if identity not in self.seen:
                         self.seen.add(identity)
+                        if entry["message"] == TITLE:
+                            accumulate(self.state, entry)
+                            continue
+                        if entry["status"] == "retrying":
+                            self.state["retries"] += 1
                         self.state["events"].append(entry)
                 self.state["events"].sort(key=lambda entry: entry["time"])
                 self.state["events"] = self.state["events"][-400:]
@@ -458,6 +467,14 @@ def follow(url):
                     ),
                     None,
                 )
+                if usage := data.get("usage"):
+                    cost = f"${usage['nano_usd']/1e9:.5f}" if usage["priced"] else "unavailable"
+                    if usage["priced"] and usage["priced"] < usage["units"]:
+                        cost += " (partial)"
+                    print(
+                        f"Goose usage: {usage['model']} · {usage['tokens']:,} known tokens · {usage['measured']}/{usage['units']} measured · estimated model cost {cost}",
+                        flush=True,
+                    )
                 print(f"Goose outcome: {reason or data['conclusion']}", flush=True)
                 if reason == "no reviewed candidate after three attempts":
                     return 1
