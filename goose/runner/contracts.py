@@ -9,7 +9,6 @@ from goose.runner.progress import FLOW, GOOSE
 
 FIELDS = {
     "context": ("Observed behavior", "Missing evidence or limits"),
-    "brainstorm": ("Option A and tradeoff", "Option B and tradeoff", "Recommendation starting with A or B"),
     "think-before-coding": ("Interpretation", "Assumption or ambiguity"),
     "simplicity-first": ("Minimal solution", "Exclusions", "Reuse"),
     "surgical-changes": ("Intended changes", "Unchanged behavior"),
@@ -28,7 +27,7 @@ def criteria(previous):
 
 def rule(stage, previous):
     if stage == "brainstorm":
-        return "Cite relevant evidence. Give one recommendation with its reason, or compare two real options and recommend A or B."
+        return "Cite relevant evidence. Use one to four points for the recommendation and supporting reasoning."
     if stage in FIELDS:
         labels = FIELDS[stage]
         return (
@@ -76,10 +75,10 @@ def output_shape(stage, previous, available=()):
         )
     if stage == "review/triage":
         return ' Required change example: {"status":"revise","intents":["suggestion","change"],"points":["reason"],"paths":["@1"]}. Always supply intents for ok or revise.'
-    if stage in FIELDS:
+    if stage == "brainstorm":
+        points = ["Recommended approach", "Reason based on evidence"]
+    elif stage in FIELDS:
         points = list(FIELDS[stage])
-        if stage == "brainstorm":
-            points = ["Recommended approach and reason"]
     elif stage in ("plan-review", "change-review") and criteria(previous):
         points = [f"{key}: explain the concrete evidence" for key in criteria(previous)]
     elif stage == "goal-driven-execution":
@@ -105,13 +104,9 @@ def validate(stage, result, previous, evidence, edit):
             raise MalformedObservations("Missing file-level work plan.")
         if any(not matches(item["path"], edit) for item in result["work"]):
             raise InvalidAnswer("Work outside permitted edit scope.")
-    if stage in FIELDS and evidence and not paths:
+    if (stage in FIELDS or stage == "brainstorm") and evidence and not paths:
         raise MalformedObservations("Cite relevant evidence paths or stop for missing evidence.")
-    if stage == "brainstorm" and len(points) == 1:
-        return result
     if stage in FIELDS and len(points) != len(FIELDS[stage]):
-        raise MalformedObservations(rule(stage, previous))
-    if stage == "brainstorm" and (points[0] == points[1] or points[-1].split()[0].rstrip(":.,") not in ("A", "B")):
         raise MalformedObservations(rule(stage, previous))
     if stage == "goal-driven-execution":
         pairs = [point.partition(" - verify: ") for point in points]

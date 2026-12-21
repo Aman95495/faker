@@ -27,3 +27,9 @@ The comparison is evidence, with limits. A flaky test or an unrelated failure ca
 ## How to tell whether this helps
 
 Compare matched trials using the same issue text, pre-fix source, model, budget and hidden tests. Record issue resolution, compatibility, unnecessary edits, full-suite failures, cost, elapsed time and repairs. Separate prompt changes from runner changes in follow-up comparisons. Include a feature and an incomplete patch that should be rejected. Measure swarm and review separately. The current scripted tests establish routing and safeguards. A hosted comparison of model quality remains outstanding.
+
+## Brainstorming follow-up
+
+The first repeat stopped before editing. The model calls completed, but the validator required either one point or a rigid three-point comparison with a letter prefix. A recommendation split into a proposal and a reason failed in a local reproduction. We cannot determine the precise rejected form from the redacted logs.
+
+Brainstorming now uses the shared one-to-four point limit and citation checks. No downstream code branches on a leading letter. The planning reviewer still evaluates whether the recommendation fits the task. The stricter work, permission and acceptance checks remain in place.

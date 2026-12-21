@@ -1,1 +1,1 @@
-Stage: brainstorm. Recommend an approach grounded in the evidence. If there is a real tradeoff, give two options and their tradeoffs followed by a recommendation starting with A: or B:. Otherwise one reasoned recommendation is enough. Include leaving existing behavior alone when it already satisfies the task.
+Stage: brainstorm. Recommend a way to meet the task and explain why it fits the evidence. Compare alternatives when there is a meaningful tradeoff. If the task is already satisfied, explain where and how.

@@ -2,6 +2,10 @@
 
 Use this record when the workflow, prompts, configuration, tests or dashboard change. The [project timeline](01-project.md) covers the original proof of concept.
 
+## December 21, 2026 · Brainstorming validation
+
+A hosted trial stopped on brainstorming format twice. The local [validation change](12-harness-review.md) passed 108 tests on both supported trial interpreters and a portable checkout.
+
 ## December 21, 2026 · Evidence for smaller patches
 
 The [workflow review](12-harness-review.md) records a startup regression after an unnecessary edit. Shorter prompts allow one sound recommendation and flexible investigation. New behavior tasks can leave an unnecessary implementation file unchanged under additional review and testing. PR request coverage stays strict. Local checks passed. The revised behavior has no hosted comparison yet.

@@ -47,10 +47,29 @@ class ContractTests(unittest.TestCase):
                 self.assertIn(f"R{index}:", template)
             self.assertNotIn(f"R{count+1}:", template)
 
+    def test_brainstorm_evaluates_evidence_without_parsing_prose(self):
+        from goose.runner.pipeline import planning_reply
+
+        def check(points, paths):
+            data = dict(status="ok", points=points, paths=paths)
+            return planning_reply("brainstorm", data, {}, {"src/x": "example"}, ["src/x"], None)
+
+        ideas = ["Reuse the helper.", "It already handles defaults.", "A rewrite costs more.", "Check empty input."]
+        for count in range(1, 5):
+            self.assertEqual(check(ideas[:count], ["src/x"])["points"], ideas[:count])
+        for points, paths in [
+            (ideas, []),
+            (ideas, ["missing"]),
+            ([], ["src/x"]),
+            (ideas + ["extra"], ["src/x"]),
+            (["ghp_" + "a" * 38], ["src/x"]),
+        ]:
+            with self.assertRaises(InvalidAnswer):
+                check(points, paths)
+
     def test_invalid_approvals(self):
         previous = {"goal-driven-execution": accepted("goal-driven-execution", "a")}
         for stage, points in [
-            ("brainstorm", ["a", "b", "C: neither"]),
             ("change-review", ["R1: yes", "R1: yes"]),
             ("plan-review", ["R1: yes"]),
             ("goal-driven-execution", ["x - verify: ", "y"]),
