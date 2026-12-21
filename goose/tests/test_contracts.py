@@ -53,3 +53,31 @@ class ContractTests(unittest.TestCase):
         ]:
             with self.subTest(stage=stage), self.assertRaises(InvalidAnswer):
                 validate(stage, dict(accepted(stage, "a"), points=points), previous, {"a": "source"}, ["b"])
+
+
+class DistributionTests(unittest.TestCase):
+    def test_relay_outputs_match_both_workflow_copies(self):
+        import re
+
+        from goose.runner.progress import GOOSE
+
+        workflow = (GOOSE / "install/goose.yml").read_text()
+        relay = (GOOSE / "runner/action.yml").read_text()
+        keys = set(re.findall(r"steps\.pipeline\.outputs\.([a-z0-9_]+)", workflow))
+        self.assertEqual(keys, {"candidate_sha256", "publish", "tests_failing"})
+        outputs = relay.split("outputs:\n")[1].split("\nruns:")[0]
+        self.assertEqual(keys, set(re.findall(r"^  ([a-z0-9_]+):", outputs, re.M)))
+        work, publish = workflow.split("\n  publish:\n")
+        self.assertNotIn("secrets.", publish)
+        self.assertNotIn("contents: write", work)
+        self.assertEqual(workflow.count("persist-credentials: false"), workflow.count("uses: actions/checkout@"))
+
+    def test_installed_prompt_contracts(self):
+        from goose.runner.progress import GOOSE
+
+        for path in (GOOSE / "prompts").glob("*/*.md"):
+            with self.subTest(path=path):
+                text = path.read_text(encoding="utf-8")
+                self.assertTrue(text.strip())
+                self.assertLessEqual(len(text), 6000)
+                self.assertNotRegex(text, r"\{[{%#]")

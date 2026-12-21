@@ -118,7 +118,14 @@ class PlanningHandoffTests(unittest.TestCase):
             os.environ, RUNNER_TEMP=temp, GOOSE_MODEL_API_KEY="mock"
         ):
             ask = GooseAgent(Path(temp), AGENT)
-            with patch("goose.runner.agents.time.sleep"), redirect_stdout(io.StringIO()):
+            with patch("goose.runner.agents.time.sleep"), redirect_stdout(io.StringIO()) as output:
+                with patch(
+                    "goose.runner.agents.subprocess.run", return_value=completed('{"points":["untrusted sample')
+                ):
+                    with self.assertRaises(MalformedObservations):
+                        ask("context", packet)
+                    self.assertIn("JSON incomplete offset=", output.getvalue())
+                    self.assertNotIn("untrusted sample", output.getvalue())
                 with patch(
                     "goose.runner.agents.subprocess.run",
                     side_effect=[completed('{"status":'), completed(json.dumps(VALID))],

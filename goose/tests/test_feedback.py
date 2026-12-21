@@ -50,6 +50,12 @@ class Threads(unittest.TestCase):
         thread["isResolved"] = True
         self.assertIsNone(pending(thread, bool))
 
+    def test_acknowledgement_does_not_hide_an_unanswered_request(self):
+        first = pending(conversation(), bool)
+        thread = conversation(human(), dict(human("Thanks!"), id="ack"))
+        self.assertEqual(pending(thread, bool), first)
+        self.assertIsNone(pending(thread, bool, delivered=[first["key"]]))
+
     def test_reviewer_and_content_checks(self):
         self.assertIsNone(pending(conversation(human("Looks good!")), bool))
         self.assertIsNone(pending(conversation(), lambda login: False))

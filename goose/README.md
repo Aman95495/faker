@@ -23,7 +23,7 @@ The launcher uses the current branch's pushed runner and watches its exact GitHu
 
 Everything Goose needs lives in `goose/`. To move it to another repository:
 
-1. Copy the whole `goose/` folder into a repository you control. Private repositories require [explicit opt-in, an approved agent and a separate key](plan/02-usage.md#private-organization-setup).
+1. Copy the tracked `goose/` folder, excluding local reports in `result/`, into a repository you control. Private repositories require [explicit opt-in, an approved agent and a separate key](plan/02-usage.md#private-organization-setup).
 2. Edit the per-repository files. These are the only files you are expected to change:
 
    | File | Change it for each repo? | What it controls |
@@ -36,22 +36,23 @@ Everything Goose needs lives in `goose/`. To move it to another repository:
 
 3. Run `bash goose/setup.sh`. It validates `project.yml`, `flow.yml`, `swarm.yml` and the required prompts. It installs `install/goose.yml` and `install/goose-tests.yml` into `.github/workflows/`, and `install/vscode-tasks.json` as `.vscode/tasks.json` if that file does not exist yet. It never overwrites a workflow that differs; review the difference and copy it explicitly. Commit `goose/` and the installed files, then merge to the default branch. GitHub registers a manual workflow only from the default branch.
 4. For public repositories add the repository Actions secret `GOOSE_MODEL_API_KEY` with the API key of the configured provider. In **Settings → Actions → General**, allow GitHub Actions to create pull requests. Only the publish job gets write access, which it uses to publish the tested files on a run branch and open a draft.
-5. On the machine that dispatches tasks, install Git, Bash, Python 3 and the GitHub CLI (`gh auth login`). VS Code is optional.
+5. On the machine that dispatches tasks, install Git, Bash, Python 3.11 or newer and the GitHub CLI (`gh auth login`). VS Code is optional.
 
 Outside `goose/`, check two repo-specific things:
-- **Packaging checks:** if the repo checks its source distribution (for example check-manifest or MANIFEST.in), exclude `goose/`. Faker does this in `tox.ini`.
+- **Packaging checks:** exclude development-only Goose packages from your distribution. Faker excludes `goose` and `goose.*` in `setup.py`. The `tox.ini` ignore list affects the manifest check only. Build and inspect both the wheel and source archive.
 - **Test discovery:** if the repo's test runner collects from the repository root, keep it out of `goose/tests` (Faker sets `testpaths = tests` in `setup.cfg`).
 
 The launcher detects the repository and the workflow resolves its default branch. The supplied project configuration targets Faker. The runner also checks Python syntax for changed `.py` files. `GOOSE_DISPATCH_WORKFLOW` can point the launcher to another registered workflow file for a migration test.
 
 ## Models, providers and harnesses
 
-The `agent` block in `project.yml` chooses who does the model work:
+The `agent` block in `project.yml` selects the default model. Private repositories can also list approved alternatives in `private_agents`. The repository variable `GOOSE_PRIVATE_AGENT` selects exactly one configured identity.
 
 ```json
 "agent": {"harness": "goose", "provider": "google", "model": "gemini-3.1-flash-lite", "key_env": "GOOGLE_API_KEY", "pace_seconds": 40}
 ```
 
+- **Vertex AI Express Mode** for a private repository uses a dedicated key and the [private setup instructions](plan/02-usage.md#vertex-ai-express-mode). Check model access and billing before dispatch.
 - **Another provider through Goose:** Goose supports many providers. Change `provider`, `model` and `key_env`, for example `"provider": "anthropic", "model": "claude-sonnet-5-5", "key_env": "ANTHROPIC_API_KEY"` or `"provider": "openai", "key_env": "OPENAI_API_KEY"`. Put that provider's key in `GOOSE_MODEL_API_KEY`. The runner passes the key to the harness only under `key_env`.
 - **Claude Code** runs with built-in tools and session persistence disabled. Set `"harness": "claude-code"`, choose a Claude model and set `"key_env": "ANTHROPIC_API_KEY"`. The workflow installs a pinned CLI. It receives the packet on stdin and connects to the workspace MCP server only for edit and repair sessions.
 - **Pacing** uses `pace_seconds` to space harness invocations. A single editing session can make multiple model requests. Tool replies are spaced at least four seconds apart. Concurrent runs share provider limits.
@@ -92,11 +93,11 @@ Each editing session has a limit of 40 turns or 15 minutes. If the final summary
 
 ## Choose a workflow
 
-The single-agent flow uses \`prompts/singleAgent\`. [Swarm mode](plan/06-swarm.md) uses \`prompts/multiAgent\` and private assignments. [Review rounds](plan/09-pr-feedback.md) use \`prompts/reviewAddressAgent\` and can delegate the grouped edit with \`--swarm --pr\`. Only the runner executes tests for the swarm. Version 2 checkpoints require the new contracts. Start a fresh run for older checkpoints.
+The single-agent flow uses `prompts/singleAgent`. [Swarm mode](plan/06-swarm.md) uses `prompts/multiAgent` and private assignments. [Review rounds](plan/09-pr-feedback.md) use `prompts/reviewAddressAgent` and can delegate the grouped edit with `--swarm --pr`. Only the runner executes tests for the swarm. Version 2 checkpoints require the new contracts. Start a fresh run for older checkpoints.
 
 ## Change the single-agent flow
 
-`flow.yml` lists 1 to 12 planning stages in order. Each requires an `id` and a dashboard `label`. Optional `about` text describes the stage in the inspector. The stage rail follows the configured order. Keep `swarm.yml` roles in sync with every added or removed stage. Three settings connect planning to editing.
+`flow.yml` lists 1 to 12 planning stages in order. Each requires an `id` and a dashboard `label`. Optional `about` text describes the stage in the inspector. The stage rail follows the configured order. The swarm selects its roles independently in `swarm.yml`. Three settings connect planning to editing.
 
 - `files_from`: the stage whose `paths` select the initial evidence for editing. The `edit` patterns in `project.yml` and the runner’s protected paths govern writes.
 - `edit_handoffs`: the stages whose outputs the editor and repair stages see.
@@ -106,7 +107,7 @@ The single-agent flow uses \`prompts/singleAgent\`. [Swarm mode](plan/06-swarm.m
 - **Edit a stage:** change its prompt file. Prompts must contain 1 to 6,000 characters and must not contain `{{`, `{%` or `{#`; the tests enforce both.
 - **Remove or reorder stages:** change `plan`, and keep the roles pointing at stages that still exist. `setup.sh` and the tests reject a flow whose stage has no prompt, whose id is reserved, or whose roles name a missing stage.
 
-Single-agent stages share the following fields, with stage-specific rules in \`runner/contracts.py\` for order, coverage and file selection. `status`, 1 to 4 `points` and up to 6 cited `paths`. A status other than `ok` stops planning. Unsafe stops cannot be resumed. The steps after planning are fixed, because the runner's safety guarantees depend on them: edit, change review, isolated verification, at most two repairs, then publication. Only their prompts (`edit.md`, `repair.md`, `change-review.md`) and the session tools can change.
+Single-agent stages share the following fields, with stage-specific rules in `runner/contracts.py` for order, coverage and file selection. `status`, 1 to 4 `points` and up to 6 cited `paths`. A status other than `ok` stops planning. Unsafe stops cannot be resumed. The steps after planning are fixed, because the runner's safety guarantees depend on them: edit, change review, isolated verification, at most two repairs, then publication. Only their prompts (`edit.md`, `repair.md`, `change-review.md`) and the session tools can change.
 
 ## Folder layout
 
@@ -122,6 +123,7 @@ goose/
 ├── runner/          code that runs in GitHub Actions
 │   ├── action.yml, relay.mjs, package*.json   local action that streams redacted progress
 │   ├── pipeline.py  plan, edit, review and verify, plus checkpoints
+│   ├── vertex.py    private Vertex Express streaming adapter
 │   ├── agents.py    harness adapters: Goose and Claude Code
 │   ├── tools.py     MCP server with the editor tools for implement and repair sessions
 │   ├── publish.py   project.yml validation; revalidates the tested candidate and opens the draft
@@ -138,7 +140,7 @@ GitHub-hosted runners are single-use virtual machines, so a later run cannot rea
 
 When the pipeline stops before a passing result, it normally saves a `goose-checkpoint` artifact for seven days. It includes the task, clarifications, validated planning handoffs and available review and check feedback. Candidate files stay out of the checkpoint. Unsafe stops, early setup failures and failures after a passing candidate reaches publication can leave no checkpoint.
 
-`bash goose/run.sh --resume RUN_ID "answer"` starts a new run on a fresh runner. Check the original run’s artifacts for `goose-checkpoint` before resuming. The new run checks that `RUN_ID` is a completed manual dispatch in the same repository, downloads its checkpoint and pins the current default branch. It then revalidates each saved handoff against freshly collected evidence. The run continues at the first stage that is missing, stopped or no longer valid, so a question asked by `think-before-coding` is answered by rerunning `think-before-coding` with the answer added as a clarification. When the whole plan is restored, editing starts again from the base with the earlier review and test feedback, with a fresh budget of three attempts. A new answer is appended to the last four clarifications.
+`bash goose/run.sh --resume RUN_ID "answer"` starts a new run on a fresh runner. Check the original run’s artifacts for `goose-checkpoint` before resuming. The new run checks that `RUN_ID` is a completed manual dispatch of the same workflow in the same repository, downloads its checkpoint and pins the current default branch. If the base commit changed or the checkpoint has no base, planning restarts with the task and clarifications. Otherwise the runner revalidates each saved handoff against freshly collected evidence. The run continues at the first stage that is missing, stopped or no longer valid, so a question asked by `think-before-coding` is answered by rerunning `think-before-coding` with the answer added as a clarification. When the whole plan is restored, editing starts again from the base with the earlier review and test feedback, with a fresh budget of three attempts. A new answer is appended to the last four clarifications.
 
 ## Configure the project and prompts
 
@@ -146,7 +148,7 @@ The config uses JSON syntax, a subset of YAML, so setup only needs Python 3. `co
 
 Set `image` to a trusted Linux Docker image with `/bin/sh` and `/usr/bin/env`. Prefer an image digest for reproducibility. Define `setup`, `focused` and `full` as lists of literal command argument arrays. No shell expansion runs on those arguments. The optional setup runs in a network-enabled container with a clean, read-only checkout at `/repo`. It installs dependencies into the image. Each check then runs in a fresh unprivileged container with no network, a read-only candidate at `/repo` and writable `/tmp` for caches or temporary output. Test fixtures must work under those conditions. Base snapshots support regular-file Git trees without symlinks, submodules or content-changing archive attributes.
 
-To change the prompts or stages, see [Change the flow](#change-the-flow).
+To change the prompts or stages, see [Change the flow](#change-the-single-agent-flow).
 
 The stages follow a blueprint like the one Stripe describes for its Minions agents: deterministic steps (context collection, scope validation, isolated checks, publication) alternate with agent steps that have narrow inputs and a bounded number of repair rounds, and the result is handed to a human as a draft PR. The planning prompts adapt the four principles in [andrej-karpathy-skills](https://github.com/forrestchang/andrej-karpathy-skills) (think before coding, simplicity first, surgical changes, goal-driven execution). The brainstorm, plan-review, edit, repair and change-review prompts adapt practices from [obra/superpowers](https://github.com/obra/superpowers): brainstorming, writing-plans, test-driven-development, systematic-debugging, requesting-code-review and verification-before-completion. Both sources are MIT licensed. The prompts are rewritten to fit each stage's JSON contract. Each harness invocation starts with a fresh conversation. The runner embeds selected evidence and validated handoffs in the prompt. Edit and repair sessions also receive a summary of workspace changes and recent tool actions.
 

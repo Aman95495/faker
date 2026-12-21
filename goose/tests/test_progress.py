@@ -85,6 +85,25 @@ class DashboardTests(unittest.TestCase):
         with patch("goose.dashboard.server.manifest", return_value=[{"id": "x", "about": "</script><b>"}]):
             self.assertNotIn("</script><b>", dashboard.page().decode())
 
+    def test_dashboard_verifies_draft_before_showing_link(self):
+        viewer = dashboard.Watcher("sample/repo", "42", "test")
+        sha = "a" * 40
+        draft = dict(
+            number=2,
+            state="open",
+            draft=True,
+            head=dict(sha=sha, ref="goose/run-42", repo={"full_name": "sample/repo"}),
+        )
+        record = dict(sha=sha, commit={"message": "unrelated"}, files=[])
+        with patch(
+            "goose.dashboard.server.gh", side_effect=lambda url: json.dumps([draft] if "/pulls?" in url else record)
+        ):
+            viewer.final_draft()
+            self.assertIsNone(viewer.state["draft"])
+            record["commit"]["message"] = "Goose maintenance task (run 42)"
+            viewer.final_draft()
+            self.assertEqual(viewer.state["draft"], "https://github.com/sample/repo/pull/2")
+
     def test_early_failed_run_bypasses_spinner(self):
         viewer = dashboard.Watcher("sample/repo", "42", "A public task")
 

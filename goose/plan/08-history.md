@@ -155,3 +155,17 @@ The feature trial exposed indistinguishable replacement and permission errors. A
 ### Repair consistency
 
 A repeated review of an unsuccessful feature candidate produced a different verdict. The runner now remembers rejected file sets for this run and compares actual content before spending a second review on one. Provider failure without fresh files propagates as a provider error. Tests cover both outcomes.
+
+## 21 December 2026 · Vertex Express
+
+Added an optional private [Vertex provider](02-usage.md#vertex-ai-express-mode). Tested the pinned Goose 1.62 CLI with a simulated stream. Live model access requires verification with the approved key. The private benchmark selects from two configured profiles through one Actions variable.
+
+## 21 December 2026 · Structured handoffs and workflow audit
+
+- Reproduced the context failure using the original Click evidence. Vertex stopped at the old output cap after 957 thinking tokens and 39 answer tokens. The corrected call returned 151 answer tokens and passed validation.
+- Added a read-only Vertex response schema, bounded finish metadata and JSON error positions. Editing retains workspace tools. Duplicate keys and malformed stop verdicts fail closed.
+- Resume checks the originating workflow and replans on a changed or unknown base. An acknowledgement no longer hides an earlier pending request. The viewer verifies the draft before linking it.
+- The launcher excludes local `goose/result/` reports from the clean-runner check. Keep private reports out of shared commits.
+- Excluded four automation packages in Faker’s `setup.py`. Rebuilt both distributions and verified every Faker package file against the pre-change builds. The manifest check alone passed even when Goose was present.
+- Declared the relay outputs, made workspace test permissions independent of the host and added checks for prompt and action contracts.
+- The hosted retry completed planning but changed only tests. Both repairs repeated the rejected files. The runner correctly prevented publication. Local follow-up shows the remaining test budget, directs repairs to apply a correction, and records safe Vertex finish codes for workspace sessions. Live effectiveness remains unverified.

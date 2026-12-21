@@ -30,7 +30,11 @@ class WorkspaceToolTests(unittest.TestCase):
         (root / "faker/a.py").write_text(SOURCE)
         (root / "setup.py").write_text("setup()\n")
         state = Path(self.temp.name) / "state.json"
-        self.workspace = tools.Workspace({"root": root, "state": state, "stage": "edit", "image": "img"})
+        # File grants belong to the fixture, independent of the host repository's project.yml.
+        with patch.object(
+            tools, "config", return_value={"edit": ["faker/**/*.py"], "focused": [["python", "-m", "pytest"]]}
+        ):
+            self.workspace = tools.Workspace({"root": root, "state": state, "stage": "edit", "image": "img"})
 
     def tearDown(self):
         self.temp.cleanup()
@@ -40,6 +44,12 @@ class WorkspaceToolTests(unittest.TestCase):
             return self.workspace.call(name, arguments)
         except tools.ToolError as error:
             return f"REFUSED: {error}"
+
+    def test_refuses_symlink_to_another_file_inside_workspace(self):
+        root = self.workspace.root
+        (root / "faker/alias.py").symlink_to(root / "setup.py")
+        self.assertIn("REFUSED", self.call("replace_in_file", path="faker/alias.py", old="setup()", new="other()"))
+        self.assertEqual((root / "setup.py").read_text(), "setup()\n")
 
     def test_read_search_and_list_like_an_editor(self):
         self.assertEqual(self.call("read_file", path="faker/a.py"), "1: def f(x):\n2:     return x\n")
@@ -82,6 +92,7 @@ class WorkspaceToolTests(unittest.TestCase):
             for _ in range(tools.MAX_TEST_RUNS - 1):
                 self.call("run_tests")
             last = self.call("run_tests")
+        self.assertIn(f"remaining in this session: {tools.MAX_TEST_RUNS - 1}.", first)
         self.assertIn("FAILED", first)
         self.assertIn("AssertionError: boom", first)
         self.assertEqual(check.call_args.args[:2], ("img", self.workspace.root))
@@ -212,6 +223,30 @@ class SessionLoopTests(unittest.TestCase):
         )
         with patch("goose.runner.progress.time.sleep"), self.assertRaises(TransientError):
             self.run_pipeline(ask, [bad, bad.copy()], [({"focused 1": "failed"}, {"focused 1": "failure"})])
+
+    def test_repair_receives_actionable_feedback_without_untrusted_summary(self):
+        bad = {"faker/a.py": "pass"}
+        fixed = {"faker/a.py": SOURCE.replace("return x", "return -x")}
+        ask = Mock(
+            side_effect=PLAN
+            + [
+                {"status": "ok"},
+                dict(REVIEW, status="revise"),
+                {"status": "ok", "error": "untrusted text"},
+                {"status": "ok"},
+                REVIEW,
+            ]
+        )
+        (result, outcome), checks = self.run_pipeline(
+            ask,
+            [bad, bad.copy(), fixed],
+            [({"focused": "failed"}, {"focused": "assertion failed"}), ({"focused": "passed"}, {})],
+        )
+        last = ask.call_args_list[-2].args[1]
+        self.assertIn("Apply a correction", last["review"][0])
+        self.assertNotIn("untrusted text", str(last))
+        self.assertEqual(last["failed_checks"], {"focused": "assertion failed"})
+        self.assertEqual((outcome, checks.call_count, result["files"]), ("passed", 2, fixed))
 
     def test_refusals_show_categories_without_echoing_text(self):
         from goose.runner.tools import summary

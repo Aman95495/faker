@@ -537,7 +537,7 @@ def session_result(result):
     points = result.get("points")
     reply = {"status": result["status"], "points": points if points and not observations_error(points) else []}
     if isinstance(result.get("error"), str):
-        reply["error"] = result["error"][:280]
+        reply["error"] = "The session ended without a valid summary."
     return reply
 
 
@@ -604,6 +604,11 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
         emit(PLAN_STAGES[0], "failed", str(error))
         raise
     evidence.update(state.get("review_evidence", {}))
+    if tree is not None:
+        state["base"] = tree.sha
+        if saved.get("handoffs") and saved.get("base") != tree.sha:
+            log("stage", "Checkpoint base changed or is unknown. Rebuilding the plan.")
+            saved = {"clarifications": saved.get("clarifications", [])}
     handoffs, feedback, failures = restore(saved, evidence, settings["edit"])
     state.update(handoffs=handoffs, feedback=feedback, failures=failures)
     team = None
@@ -727,12 +732,15 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
             log("attempt", f"{attempt} invalid: {feedback[0]}")
             continue
         if proposed in rejected:
+            files = proposed  # The next repair must see the diff actually in the workspace.
             reason = "The repair repeats an already rejected candidate."
+            if reply.get("error"):
+                reason += " No valid session summary."
             emit(edit_step, "failed", reason)
             emit(review_step, "skipped", "Rejected files have not changed")
             emit(verify_step, "skipped", "No new candidate to verify")
             history.append(dict(attempt=attempt, review="invalid", checks={}))
-            feedback = [reason, *feedback[:3]]
+            feedback = [reason + " Apply a correction with workspace tools before reporting success.", *feedback[:3]]
             state["feedback"] = feedback
             continue
         files = proposed
@@ -747,7 +755,7 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
         emit(
             edit_step,
             "succeeded",
-            "Candidate passed scope validation",
+            "Candidate passed scope validation" + (" without a valid session summary" if reply.get("error") else ""),
             [
                 ("Agent summary", "\n".join(reply["points"]) or "No summary."),
                 ("Agent actions", "\n".join(actions) or "No tool actions."),
@@ -818,6 +826,7 @@ def load_checkpoint(path):
         or data.get("version") != CHECKPOINT_VERSION
         or text_error(data.get("task"))
         or not isinstance(clarifications, list)
+        or len(clarifications) > 5
         or any(text_error(text, MAX_ANSWER) for text in clarifications)
     ):
         raise Refusal("The resumed run has no valid Goose checkpoint.")
@@ -828,6 +837,7 @@ def save_checkpoint(path, task, clarifications, state, outcome):
     """Write what a later run may resume from. Only data already shown on the public dashboard is kept."""
     checkpoint = {
         "version": CHECKPOINT_VERSION,
+        "base": state.get("base"),
         "mode": state.get("mode", "single"),
         "task": task,
         "clarifications": clarifications,
@@ -881,6 +891,8 @@ def main():
     resume = os.environ.pop("GOOSE_RESUME", "")
     saved = {}
     if resume:
+        if task:
+            raise Refusal("Use answer rather than a new task when resuming.")
         saved = load_checkpoint(Path(resume))
         task = saved["task"]
         log("stage", f"resuming after: {safe_text(saved.get('outcome', 'an earlier stop'), 200)}")

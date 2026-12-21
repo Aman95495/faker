@@ -10,6 +10,8 @@ Goose assesses each conversation for questions, verification requests, changes, 
 
 ## Reading ordinary reviews
 
+Trailing acknowledgements such as “Thanks!” do not cancel a pending request or cause a second reply to one that already received a response.
+
 Reviewers can write naturally. Goose infers whether to explain behavior, evaluate an approach, propose an edit or ask for a decision. A polite question can be a request for change. Suggested code is evidence to assess, never a command to run. For verification questions the initial reviewer can inspect supplied evidence only. It must distinguish inspection from tests actually run. Changes go through the configured checks before publication.
 
 ## Commands

@@ -79,6 +79,16 @@ class ResumeTests(unittest.TestCase):
         run(ask, bad)
         self.assertEqual((ask.call_args.args[1]["review"], ask.call_args.args[1]["failed_checks"]), ([], {}))
 
+    def test_changed_base_replans_even_when_paths_match(self):
+        saved = {"base": "a" * 40, "handoffs": {"context": OK}, "clarifications": ["Use en_US."]}
+        ask = Mock(return_value=dict(OK, status="revise"))
+        state = {}
+        with patch("goose.runner.pipeline.context", return_value=(EVIDENCE, [])), redirect_stdout(io.StringIO()):
+            pipeline(Mock(sha="b" * 40), SETTINGS, "task", ask, Mock(), saved, state)
+        self.assertEqual(ask.call_args.args[0], "context")
+        self.assertEqual(ask.call_args.args[1]["clarifications"], saved["clarifications"])
+        self.assertEqual(state["base"], "b" * 40)
+
     def test_unsafe_stops_are_marked_not_resumable(self):
         state = {}
         run(Mock(return_value=dict(OK, status="unsafe")), state=state)

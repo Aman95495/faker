@@ -31,7 +31,7 @@ PACE_SECONDS = 4
 TOOLS = [
     {
         "name": "list_files",
-        "description": "List repository files matching a glob such as 'faker/providers/**/*.py'. At most 200 paths.",
+        "description": "List repository files matching a glob such as 'src/**/*.py'. At most 200 paths.",
         "inputSchema": {"type": "object", "properties": {"pattern": {"type": "string"}}, "required": ["pattern"]},
     },
     {
@@ -118,19 +118,19 @@ class Workspace:
         saved = json.loads(self.state.read_text()) if self.state.exists() else {}
         self.changed = saved.get("changed", [])
         self.created = saved.get("created", [])
-        self.actions = []
+        self.actions = saved.get("actions", [])[-200:]
         self.test_runs = 0
 
     def resolve(self, path):
         if not isinstance(path, str) or not path or path.startswith("/") or "\\" in path:
-            raise ToolError("Use a repository-relative path such as faker/providers/python/__init__.py.")
+            raise ToolError("Use a repository-relative path such as src/module.py.")
         parts = path.split("/")
         if any(part in ("", ".", "..") or part.startswith(".") for part in parts):
             raise ToolError(f"{path} is not available: hidden or relative path parts are not allowed.")
         if self.owner and path not in self.readable | self.assigned:
             raise ToolError("Outside the assigned read set.")
-        target = (self.root / path).resolve()
-        if self.root not in target.parents or target.is_symlink():
+        target = self.root / path
+        if target.resolve() != target:
             raise ToolError(f"{path} is outside the repository.")
         return target
 
@@ -288,7 +288,8 @@ class Workspace:
             report.append(f"{label} ({' '.join(command)[-200:]}): {verdict.upper()}")
             if verdict == "failed":
                 report.append("\n".join(details.splitlines()[-60:]))
-        return "\n".join(report) or "No focused checks are configured."
+        report.append(f"Test calls remaining in this session: {MAX_TEST_RUNS - self.test_runs}.")
+        return "\n".join(report)
 
     def call(self, name, arguments):
         if name not in NAMES:

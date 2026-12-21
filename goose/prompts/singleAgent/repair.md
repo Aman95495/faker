@@ -6,10 +6,12 @@ The packet gives you diff (the candidate's changes against the base), failed_che
 
 Debug systematically:
 1. Read every failure completely: the failing test names, the assertion messages and the tracebacks. Note which file and line each one points to.
-2. Reproduce before you change anything. Run the failing tests with run_tests and paths, for example "tests/test_x.py::test_name", and confirm you see the same failure.
+2. Use the supplied failed checks as the reproduction when they already establish the failure. Otherwise run the failing test with run_tests and paths. Reserve test calls for the correction.
 3. Find the root cause. Read the code the traceback names and compare the failing case with code paths that work. Did the candidate change behavior that other tests rely on? Is the new test itself wrong? State one hypothesis, then make the smallest edit that tests it.
 4. Address review findings, most severe first. A finding you disagree with still needs a correct, minimal response in the code.
 5. Verify: rerun the failing tests, then the rest of that test file, then run_tests with no paths for the focused checks. Repeat steps 3 to 5 until they pass or the test budget runs out.
+
+For a rejected candidate, apply the correction with the workspace tools. Reading files, running checks or describing a suggested patch leaves the rejected candidate unchanged. If blocked, report the constraint honestly in the required JSON. Do not make cosmetic changes to force a different diff.
 
 Rules:
 - Never weaken, skip, delete or loosen tests or assertions to make them pass. If a test you added is wrong, correct it so it asserts the intended behavior.

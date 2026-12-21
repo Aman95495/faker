@@ -108,3 +108,32 @@ def validate(stage, result, previous, evidence, edit):
         ):
             raise MalformedObservations(rule(stage, previous))
     return result
+
+
+def vertex_schema(stage, available=()):
+    """Bound the wire shape. The stage validator still decides which answers are admissible."""
+
+    def strings(limit, **item):
+        return {"type": "ARRAY", "items": {"type": "STRING", **item}, "maxItems": limit}
+
+    fields = {
+        "status": {"type": "STRING", "enum": ["ok", "needs_clarification", "revise", "unsafe"]},
+        "points": dict(
+            strings(4, description="One concise printable line. Aim for 160 characters. Hard limit 280 characters."),
+            minItems=1,
+        ),
+        "paths": strings(6),
+    }
+    if stage == "review/triage":
+        fields["intents"] = strings(5, enum=["question", "verify", "change", "suggestion", "disagree"])
+    elif stage == "swarm/manager":
+        fields["target"] = {"type": "STRING", "enum": list(available)}
+    elif stage == "swarm/coordinate":
+        job = {
+            "type": "OBJECT",
+            "properties": {"objective": {"type": "STRING"}, "read": strings(6), "write": strings(6)},
+            "required": ["objective", "read", "write"],
+        }
+        fields["target"] = {"type": "STRING", "enum": ["tester", "implementer", "both"]}
+        fields["assignments"] = {"type": "OBJECT", "properties": {"tester": job, "implementer": job}}
+    return {"type": "OBJECT", "properties": fields, "required": ["status", "points", "paths"]}

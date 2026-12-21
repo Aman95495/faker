@@ -4,6 +4,8 @@ Paths below are relative to [goose/](../). The numbered documents and illustrati
 
 ## Entry points and configuration
 
+Local reports in `result/` may include private screenshots and repository links. Exclude them when sharing the runner.
+
 | File | Responsibility |
 | --- | --- |
 | [README.md](../README.md) | Quick reference for installation, tools, outcomes and operation. |
@@ -39,11 +41,13 @@ Paths below are relative to [goose/](../). The numbered documents and illustrati
 | [update.py](../runner/update.py) | Append tested changes with an expected head SHA and publish versioned replies. |
 | [feedback.py](../runner/feedback.py) | Read review threads, summaries and PR conversation with versioned reply receipts. |
 | [pipeline.py](../runner/pipeline.py) | Evidence selection, handoff validation, Docker checks, workspace lifecycle, attempts, checkpoints and candidate output. Start at `main()` then `pipeline()`. |
+| [contracts.py](../runner/contracts.py) | Define stage-specific examples, JSON response schemas and acceptance rules. |
 | [agents.py](../runner/agents.py) | Build requests, invoke Goose or Claude Code, attach editor tools, pace calls and classify responses. |
+| [vertex.py](../runner/vertex.py) | Route a private Gemini stream to Vertex Express using a separate secret. |
 | [tools.py](../runner/tools.py) | Serve constrained editor and test operations over MCP standard input/output. |
 | [progress.py](../runner/progress.py) | Load the flow, validate task text, sanitize events and enforce retry budgets. |
 | [publish.py](../runner/publish.py) | Validate configuration, base tree, paths, candidate and history. Use GitHub APIs to create or verify a matching branch and draft. |
-| [action.yml](../runner/action.yml) | Declare the local Node action and phase input for both jobs. |
+| [action.yml](../runner/action.yml) | Declare the phase input and the candidate digest, publication and failed-test outputs. |
 | [relay.mjs](../runner/relay.mjs) | Start the appropriate Python module, strip artifact credentials from its environment and upload live event batches. |
 | [package.json](../runner/package.json) | Declare progress uploader dependencies. |
 | [package-lock.json](../runner/package-lock.json) | Pin the dependency tree for reproducible installation with npm ci. |
@@ -68,17 +72,19 @@ Paths below are relative to [goose/](../). The numbered documents and illustrati
 | [goose-tests.yml](../install/goose-tests.yml) | [.github/workflows/goose-tests.yml](../../.github/workflows/goose-tests.yml) checks Goose changes on pushes and pull requests. |
 | [vscode-tasks.json](../install/vscode-tasks.json) | [.vscode/tasks.json](../../.vscode/tasks.json) exposes the four optional launcher shortcuts. |
 
-Keep both workflow copies identical to their templates. Existing VS Code tasks can be merged manually. In Faker, [tox.ini](../../tox.ini) excludes development files from package manifest checks and [setup.cfg](../../setup.cfg) limits default pytest discovery to Faker’s tests. [Faker CI](../../.github/workflows/ci.yml) runs separately from Goose’s own tests.
+Keep both workflow copies identical to their templates. Existing VS Code tasks can be merged manually. In Faker, [setup.py](../../setup.py) excludes Goose from distributions, [tox.ini](../../tox.ini) excludes development files from package manifest checks and [setup.cfg](../../setup.cfg) limits default pytest discovery to Faker’s tests. [Faker CI](../../.github/workflows/ci.yml) runs separately from Goose’s own tests.
 
 ## tests/ · Where to add regression coverage
 
 | File | Coverage |
 | --- | --- |
 | [__init__.py](../tests/__init__.py) | Test package discovery. |
+| [test_contracts.py](../tests/test_contracts.py) | Check stage agreements, reviewer criteria and routing templates. |
 | [test_review.py](../tests/test_review.py) | Mixed questions and changes, blocked checks and empty rounds. |
 | [test_feedback.py](../tests/test_feedback.py) | Pagination, reviewer filtering, edited feedback and duplicate prevention. |
 | [test_handoffs.py](../tests/test_handoffs.py) | Invalid responses, format correction and immediate safety stops. |
 | [test_harness.py](../tests/test_harness.py) | CLI adapters, prompt escaping, error handling and custom flows. |
+| [test_vertex.py](../tests/test_vertex.py) | Check key isolation, request routing, streaming and model rejection with a mock upstream. |
 | [test_progress.py](../tests/test_progress.py) | Backoff, live batches, early job failure and publication retry. |
 | [test_resume.py](../tests/test_resume.py) | Restored handoffs, clarifications, checkpoint validation and prompt limits. |
 | [test_tools.py](../tests/test_tools.py) | Workspace access, test budgets, MCP and editing session outcomes. |

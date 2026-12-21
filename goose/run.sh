@@ -61,7 +61,7 @@ repo=${repo%.git}
 ref=$(git symbolic-ref --short HEAD)
 workflow=${GOOSE_DISPATCH_WORKFLOW:-goose.yml}
 [[ $workflow =~ ^[a-zA-Z0-9_.-]+\.yml$ ]] || exit 2
-[[ -z $(git status --porcelain -- goose ".github/workflows/$workflow") ]] ||
+[[ -z $(git status --porcelain -- goose ".github/workflows/$workflow" ':(exclude)goose/result/**') ]] ||
   { echo 'Commit the runner and workflow changes before dispatch.' >&2; exit 2; }
 git cat-file -e "HEAD:.github/workflows/$workflow"
 local_sha=$(git rev-parse HEAD)

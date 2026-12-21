@@ -101,8 +101,8 @@ def pending(thread, authorized, delivered=()):
                 pending_replies[waiting[1]] = waiting[2]
         elif author.get("__typename") == "User" and authorized(author["login"]):
             history.append(comment)
-    if history and ACK.fullmatch(history[-1]["body"]):
-        return None
+    while history and ACK.fullmatch(history[-1]["body"]):
+        history.pop()
     if not history:
         return None
     key = fingerprint([thread["id"], history])

@@ -12,17 +12,19 @@ import subprocess
 import tempfile
 import time
 
+from contextlib import nullcontext
 from pathlib import Path
 
 from goose.runner import contracts
 from goose.runner.progress import GOOSE, SECRET, RepairableFormat, TransientError, log
 from goose.runner.publish import Refusal
+from goose.runner.vertex import vertex_session
 
 HANDOFF_CONTRACT = (
     "Return one JSON object with status (ok, needs_clarification, revise, or unsafe), "
-    "points (an array of 1 to 4 nonempty, single-line printable strings, each at most 280 characters), "
-    "and paths (choose 1 to 3 distinct citation IDs, at most 6, "
-    'or [] if none apply). For paths use short IDs from citation_paths, for example ["@1"]. Never invent IDs. Use actual file names for any assignment read/write lists.'
+    "points (an array of 1 to 4 nonempty, single-line printable strings, aim for 160 characters each, maximum 280 characters), "
+    "and paths (choose up to 6 distinct citation IDs, "
+    'or [] if none apply). For paths use short IDs from citation_paths, for example ["@1"]. Never invent IDs. Use citation IDs for assigned reads and exact paths for new files.'
 )
 SESSION_CONTRACT = (
     "Work with the workspace tools until your assigned part is done and the focused checks pass. Then reply with only one "
@@ -78,7 +80,12 @@ def prompt_packet(packet):
 
 
 def parse_reply(text):
-    return json.loads(re.sub(r"^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$", "", text.strip()))
+    def unique(pairs):
+        if len(dict(pairs)) != len(pairs):
+            raise Refusal("Ambiguous response contains duplicate JSON keys.")
+        return dict(pairs)
+
+    return json.loads(re.sub(r"^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$", "", text.strip()), object_pairs_hook=unique)
 
 
 def provider_error(diagnostic):
@@ -98,7 +105,13 @@ class Agent:
         self.settings = settings
         self.tools = Path(os.environ["RUNNER_TEMP"])
         self.next_call = 0
+        self.vertex = settings["provider"] == "vertex-express"
         self.key = os.environ.pop("GOOSE_MODEL_API_KEY", "")
+        vertex_key = os.environ.pop("GOOSE_PRIVATE_VERTEX_API_KEY", "")
+        if self.vertex:
+            if os.environ.get("GOOSE_PRIVATE") != "true" or not vertex_key:
+                raise Refusal("Vertex Express requires a private repository and GOOSE_PRIVATE_VERTEX_API_KEY.")
+            self.key = vertex_key
         if not self.key:
             name = "GOOSE_PRIVATE_MODEL_API_KEY" if os.environ.get("GOOSE_PRIVATE") == "true" else "GOOSE_MODEL_API_KEY"
             raise Refusal(f"Missing Actions secret {name}.")
@@ -135,7 +148,8 @@ class Agent:
         env = {key: os.environ[key] for key in ("PATH",)}
         env.update(HOME=str(stage_dir / "home"), XDG_CONFIG_HOME=str(stage_dir / "config"))
         env.update(XDG_DATA_HOME=str(stage_dir / "data"), XDG_STATE_HOME=str(stage_dir / "state"))
-        env[self.settings["key_env"]] = self.key
+        if not self.vertex:
+            env[self.settings["key_env"]] = self.key
         return env
 
     def run(self, stage_dir, stage, packet, workspace=None):
@@ -184,16 +198,24 @@ class Agent:
                 f"{stage} invocation {json.dumps(self.metrics(run, diagnostic, problem, packet), sort_keys=True)}",
             )
             if run.returncode == 0:
+                answer = None
                 try:
-                    return parse_reply(self.reply(run.stdout))
+                    answer = self.reply(run.stdout)
+                    return parse_reply(answer)
                 except (KeyError, TypeError, ValueError, InvalidAnswer) as error:
-                    text = run.stdout.decode(errors="replace")
+                    text = answer if isinstance(answer, str) else run.stdout.decode(errors="replace")
+                    if isinstance(error, json.JSONDecodeError):
+                        reason = "extra-data" if error.msg == "Extra data" else "syntax"
+                        if error.pos >= len(error.doc) or error.msg.startswith("Unterminated"):
+                            reason = "incomplete"
+                        layer = "answer" if answer is not None else "transcript"
+                        log("check", f"{stage} {layer} JSON {reason} offset={error.pos} chars={len(error.doc)}")
                     if SECRET.search(text):
                         raise Refusal(f"{stage} response contains apparent credentials.") from None
-                    if workspace:
-                        return {"status": "ok", "points": [], "error": "The session ended without a valid summary."}
                     if re.search(r'\\?"status\\?"\s*:\s*\\?"(?:unsafe|needs_clarification|revise)\\?"', text):
                         raise Refusal(f"{stage} returned a malformed stop or review verdict.") from None
+                    if workspace:
+                        return {"status": "ok", "points": [], "error": "The session ended without a valid summary."}
                     if not problem and isinstance(
                         error, (json.JSONDecodeError, KeyError, TypeError, MalformedObservations)
                     ):
@@ -275,7 +297,7 @@ class GooseAgent(Agent):
                 {
                     "version": "1.0.0",
                     "title": stage,
-                    "description": "One bounded stage of a public maintenance task",
+                    "description": "One bounded stage of a maintenance task",
                     "prompt": prompt,
                     "extensions": extensions,
                 }
@@ -290,19 +312,27 @@ class GooseAgent(Agent):
             GOOSE_DISABLE_SESSION_NAMING="true",
             GOOSE_DISABLE_KEYRING="true",
             GOOSE_MODE="auto",
-            GOOSE_MAX_TOKENS="4096" if workspace else "1000",
+            GOOSE_MAX_TOKENS="4096" if workspace or self.vertex else "1000",
         )
         command = [str(self.tools / "goose-bin/goose"), "run", "--recipe", str(recipe), "--no-session", "--quiet"]
         command += ["--output-format", "json", "--max-turns", str(SESSION_TURNS if workspace else 3)]
-        return subprocess.run(
-            command,
-            cwd=evidence_dir,
-            env=env,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            timeout=SESSION_SECONDS if workspace else 115,
-            check=False,
-        )
+        session = nullcontext([])
+        if self.vertex:
+            schema = None if workspace else contracts.vertex_schema(stage, packet.get("available", ()))
+            session = vertex_session(env, self.key, self.settings["model"], schema)
+        with session as statuses:
+            result = subprocess.run(
+                command,
+                cwd=evidence_dir,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=SESSION_SECONDS if workspace else 115,
+                check=False,
+            )
+        if result.returncode and statuses and statuses[-1] >= 400:
+            result.stderr = (result.stderr or b"") + f" HTTP {statuses[-1]}".encode()
+        return result
 
     def reply(self, stdout):
         transcript = json.loads(stdout)

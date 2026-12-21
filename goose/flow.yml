@@ -1,7 +1,7 @@
 {
   "plan": [
     {"id": "context", "label": "Project context", "about": "Identifies relevant behavior, conventions and gaps in the excerpts collected by the runner."},
-    {"id": "brainstorm", "label": "Brainstorming", "about": "Proposes two or three ways to solve the task, including no change, and recommends one."},
+    {"id": "brainstorm", "label": "Brainstorming", "about": "Proposes two ways to solve the task, including no change, and recommends one."},
     {"id": "think-before-coding", "label": "Think before coding", "group": "Planning", "about": "States its interpretation and assumptions. Stops to ask you if an essential decision is missing."},
     {"id": "simplicity-first", "label": "Simplicity first", "group": "Planning", "about": "Shrinks the approach to the smallest complete change that reuses existing code."},
     {"id": "surgical-changes", "label": "Surgical changes", "group": "Planning", "about": "Names the exact files and symbols to change, and what must stay untouched."},

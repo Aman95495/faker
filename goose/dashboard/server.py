@@ -228,9 +228,11 @@ class Watcher:
             gh(f"repos/{self.repo}/pulls?state=all&per_page=10&head={self.repo.split('/')[0]}:goose/run-{self.run}")
         )
         for draft in current:
-            if draft.get("head", {}).get("ref") == f"goose/run-{self.run}" and draft.get("draft") is True:
-                with self.lock:
-                    self.state["draft"] = f"https://github.com/{self.repo}/pull/{int(draft['number'])}"
+            if (
+                draft.get("head", {}).get("ref") == f"goose/run-{self.run}"
+                and draft.get("draft") is True
+                and draft.get("state") == "open"
+            ):
                 head = draft["head"]
                 sha = head.get("sha", "")
                 if (
@@ -245,6 +247,8 @@ class Watcher:
                     or record["commit"]["message"].strip() != f"Goose maintenance task (run {self.run})"
                 ):
                     return
+                with self.lock:
+                    self.state["draft"] = f"https://github.com/{self.repo}/pull/{int(draft['number'])}"
                 files = [
                     dict(path=safe_text(item["filename"], 200), patch=safe_text(item.get("patch", ""), 4000))
                     for item in record["files"][:6]

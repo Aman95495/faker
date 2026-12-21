@@ -7,7 +7,8 @@ The objective is to measure whether orchestration improves a free Gemini model o
 - [x] Select historical bugs with 100–300 changed source lines and similarly substantial features or extensions. Record production, test and other churn separately. Do not reward verbose patches.
 - [x] Pin pre-fix revisions and reproduce each failure. Verify hidden checks pass on the human solution. Exclude future history, solution discussions, human patches and held-out tests from the agent workspace.
 - [x] Run baseline and revised single and swarm workflows on identical inputs. Record results, failures, test quality, scope, interventions, duration, attempts, calls and available usage data. Preserve unseen cases.
-- [ ] Compare a stronger model only after separate approval. Never enable billing.
+- [x] Obtain separate permission to compare Vertex Gemini 3.8 Flash on the single-agent wrapping task. No billing settings changed.
+- [ ] Establish repeatability across multiple issues before drawing a model ranking.
 
 ## Implementation
 - [x] Stage-specific inputs and validated outputs, evidence, requirement tracking and checkpoint compatibility.
@@ -75,7 +76,7 @@ After installing the missing pager in benchmark setup, the unchanged hosted snap
 
 No verified solution on either issue. Both revised feature runs used the identical snapshot and environment. The single-agent feature candidate failed 1,097 tests in both completed checks. Provider diagnostics repeatedly showed HTTP 429. One also reported 503. The precise quota window is unknown. The existing candidate survived provider failures and a later reviewer unexpectedly approved it. The new local guard rejects repeated previously rejected files and propagates provider failure when no fresh work exists. This safeguard and the retrieval improvement were tested locally after the hosted trials. No additional provider calls were made to test those changes.
 
-The private feature draft remains for inspection. No change was merged. This small comparison does not isolate the effect of model quality, and the bug trials had different environments. Keep further historical issues unseen. Repeat with a fixed runner and clean controls before generalizing. Stronger models, private organization policy and live review replies on the redesigned workflow remain unmeasured.
+The private feature draft remains for inspection. No change was merged. This small comparison does not isolate the effect of model quality, and the bug trials had different environments. Keep further historical issues unseen. Repeat with a fixed runner and clean controls before generalizing. At the end of this baseline the stronger model was unmeasured. Organization policy and live review replies on the redesigned workflow still need independent verification.
 
 ### Frozen task inputs
 
