@@ -1,0 +1,29 @@
+# 12 · When the workflow gets in the way
+
+A Click wrapping trial produced a useful two-file change. The runner skipped review because a third planned file was untouched. The next edit moved an import and broke an unrelated startup test. Restoring only that file locally preserved all four upstream regression cases and took the configured suite from one failure to zero. This isolates the regression. We cannot infer the model's intention.
+
+## What stays under human and runner control
+
+The user sets the goal, constraints and explicit deliverables. The runner limits permissions, file ownership, attempts, secrets and publication. The agent chooses how to investigate, implement and verify. A single reasoned approach is enough when there is no credible alternative. An editor can disagree with a finding using concrete evidence.
+
+## When a smaller change can pass
+
+For a single or swarm bug or feature task, a plan still bounds writes. If a planned non-test file is unchanged, the runner can consider a smaller patch under these conditions.
+
+1. The change includes both test and non-test work. Every planned test file is covered. The project has a trusted targeted test command.
+2. The independent reviewer explains each omission in plan order and checks all user requirements. An explicitly requested edit cannot be waived by policy. This judgment depends on the reviewer.
+3. The runner applies identical changed tests to isolated snapshots of the original implementation and candidate. The configured command must exit 1 on the former and 0 on the latter. Other exits give no credit. Configure this only with a command whose exit 1 means a failed test.
+4. All focused and full checks pass. A smaller patch cannot become a failing-tests draft. PR feedback rounds and maintenance keep exact file coverage.
+
+The comparison is evidence, with limits. A flaky test or an unrelated failure can also produce exit 1. A passing suite can miss requirements. Inspect the failure and use independent behavior tests for evaluation. The test path patterns must reflect the repository.
+
+## What influenced the change
+
+- [Unhobbling agent harnesses](https://claude.dev/blog/unhobbling-agent-harnesses/) suggests measuring where orchestration suppresses useful judgment. The Click comparison is local evidence. Claude results alone cannot predict Gemini performance.
+- [Matt Pocock’s debugging](https://github.com/mattpocock/skills/blob/main/docs/engineering/diagnosing-bugs.md) and [TDD notes](https://github.com/mattpocock/skills/blob/main/docs/engineering/tdd.md) favor quick feedback on observable behavior. Reuse a reliable failure instead of prescribing every tool call.
+- [Lauren Tan’s verification example](https://github.com/poteto/verification-skill-example) illustrates checking what the user sees. Here that meant testing visible wrapping and style retention separately from import behavior.
+- [OpenAI skill evaluation](https://developers.openai.com/blog/eval-skills) and [Evaluating AGENTS.md](https://arxiv.org/abs/2602.11988) motivate negative controls and measuring the cost of extra instructions. No third-party skill was installed.
+
+## How to tell whether this helps
+
+Compare matched trials using the same issue text, pre-fix source, model, budget and hidden tests. Record issue resolution, compatibility, unnecessary edits, full-suite failures, cost, elapsed time and repairs. Separate prompt changes from runner changes in follow-up comparisons. Include a feature and an incomplete patch that should be rejected. Measure swarm and review separately. The current scripted tests establish routing and safeguards. A hosted comparison of model quality remains outstanding.

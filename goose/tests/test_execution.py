@@ -14,7 +14,7 @@ from unittest.mock import Mock, patch
 
 from goose.runner import contracts, tools
 from goose.runner.agents import InvalidAnswer, MalformedObservations
-from goose.runner.pipeline import PLAN_STAGES, AgentWorkspace, pipeline
+from goose.runner.pipeline import PLAN_STAGES, AgentWorkspace, contrast_paths, pipeline
 from goose.runner.publish import BaseTree, result_manifest
 from goose.runner.review import review_round
 from goose.tests.test_contracts import accepted
@@ -75,7 +75,37 @@ class ExecutionTests(unittest.TestCase):
                 ):
                     self.exercise(Path(directory), mode, kind)
 
-    def exercise(self, root, mode, kind):
+    @patch("goose.runner.swarm.configuration", return_value=TEAM)
+    def test_smaller_candidate(self, _):
+        settings = dict(SETTINGS, targeted=["fixture"])
+        for outcome in ("passed", "no contrast", "full failure"):
+            with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as directory, patch(
+                "goose.runner.tools.config", return_value=settings
+            ), patch.dict(os.environ, GOOSE_MODE="single"), redirect_stdout(io.StringIO()):
+                self.exercise(Path(directory), "single", "bug", outcome)
+
+    @patch("goose.runner.swarm.configuration", return_value=TEAM)
+    def test_smaller_patch_limits(self, _):
+        settings = dict(SETTINGS, targeted=["fixture"])
+        files = {SOURCE: BASE, TEST: "assert True"}
+        other = ["src/helper.py"]
+        for changes, missing, kind, config, review in (
+            ({TEST: "assert True"}, other, "bug", settings, False),
+            (files, other, "feature", settings, True),
+            (files, other, "maintenance", settings, False),
+            (files, other, "bug", SETTINGS, False),
+            (files, ["tests/test_missing.py"], "bug", settings, False),
+            (dict(files, **{TEST: None}), other, "bug", settings, False),
+        ):
+            self.assertFalse(contrast_paths(changes, missing, kind, config, review))
+        self.assertEqual(contrast_paths(files, other, "feature", settings, False), [TEST])
+        for bad in (None, [], [" "], ["x" * 281], ["x", "y"], ["ghp_" + "a" * 38]):
+            with self.assertRaises(InvalidAnswer):
+                contracts.validate_omissions(other, bad)
+        one = dict(status="ok", points=["Reuse the existing helper."], paths=[SOURCE])
+        self.assertEqual(contracts.validate("brainstorm", one, {}, {SOURCE: BASE}, settings["edit"]), one)
+
+    def exercise(self, root, mode, kind, smaller=None):
         repo = root / "repo"
         repo.mkdir()
 
@@ -127,9 +157,12 @@ class ExecutionTests(unittest.TestCase):
             self.assertEqual(files, {SOURCE: fixed, TEST: test})
             self.assertEqual(run(fixed, test), 0)
             self.assertEqual(run(fixed, test + control), 0)
+            if smaller == "full failure":
+                return {"focused 1": "passed", "full 1": "failed"}, {"full 1": "regression"}
             return {"focused 1": "passed", "full 1": "passed"}, {}
 
         checks = Mock(tree=tree, side_effect=check)
+        checks.contrast.return_value = ("passed" if smaller == "no contrast" else "failed", "passed")
         checks.workspace.side_effect = lambda: AgentWorkspace(
             tree, root / f"space{checks.workspace.call_count}", "fixture"
         )
@@ -142,6 +175,8 @@ class ExecutionTests(unittest.TestCase):
                 plan = dict(
                     standard, kind=kind, work=[work("@1"), work(TEST)], points=["Update @1", "Preserve default"]
                 )
+                if smaller:
+                    plan["work"].append(work("src/helper.py"))
                 if stage == "swarm/manager":
                     if not packet["memory"]:
                         return dict(standard, target="researcher")
@@ -175,13 +210,17 @@ class ExecutionTests(unittest.TestCase):
                     space.create_file(TEST, test)
                 else:
                     if "swarm" not in mode:
-                        self.assertEqual(packet["pending"], [SOURCE])
+                        self.assertIn("src/helper.py" if smaller else SOURCE, packet["pending"])
                         self.assertIn(TEST, packet["diff"])
-                    space.replace_in_file(SOURCE, BASE, fixed)
+                    if not smaller or SOURCE in packet["pending"]:
+                        space.replace_in_file(SOURCE, BASE, fixed)
                 return dict(status="ok", points=["Done"])
             if stage in ("change-review", "swarm/reviewer", "review/change-review"):
                 self.assertEqual(set(packet["changed_paths"]), {SOURCE, TEST})
                 result = accepted("change-review", SOURCE)
+                if smaller:
+                    self.assertEqual(packet["unchanged_plan_paths"], ["src/helper.py"])
+                    result["omissions"] = ["Existing label covers this case directly."]
                 return dict(result, paths=["@1", "@2"])
             if stage == "review/answer":
                 return dict(standard, paths=["@1", "@2"])
@@ -197,7 +236,21 @@ class ExecutionTests(unittest.TestCase):
             self.assertNotIn("brainstorm", order)
         else:
             with patch("goose.runner.pipeline.context", return_value=evidence):
-                candidate, outcome = pipeline(tree, SETTINGS, task, ask, checks, state={"mode": mode})
+                candidate, outcome = pipeline(
+                    tree,
+                    dict(SETTINGS, targeted=["fixture"]) if smaller else SETTINGS,
+                    task,
+                    ask,
+                    checks,
+                    state={"mode": mode},
+                )
+            if smaller:
+                checks.contrast.assert_called_with({SOURCE: fixed, TEST: test}, [TEST])
+                if smaller != "passed":
+                    self.assertIsNone(candidate)
+                    self.assertEqual(checks.call_count, 0 if smaller == "no contrast" else 2)
+                    return
+                self.assertIn("Unchanged src/helper.py", candidate["summary"][1])
             self.assertEqual(outcome, "passed")
         self.assertEqual(result_manifest(candidate, tree, SETTINGS), [])
         self.assertEqual(checks.call_count, 1)

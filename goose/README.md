@@ -101,7 +101,7 @@ The single-agent flow uses `prompts/singleAgent`. [Swarm mode](plan/06-swarm.md)
 
 `flow.yml` lists 1 to 12 planning stages in order. Each requires an `id` and a dashboard `label`. Optional `about` text describes the stage in the inspector. The stage rail follows the configured order. The swarm selects its roles independently in `swarm.yml`. Three settings connect planning to editing.
 
-- `files_from`: the stage whose `paths` select supporting evidence and whose `work` specifies required changes. The runner restricts writes to approved paths inside the project scope. See the [execution contract](plan/11-execution-contracts.md) for the required `kind`, per-file actions, checks and PR request mapping. Configure `swarm.yml` test paths even for single-agent use.
+- `files_from`: the stage whose `paths` select supporting evidence and whose `work` bounds planned changes. A [smaller bug or feature patch](plan/12-harness-review.md) needs reviewer justification and additional tests. The runner restricts writes to approved paths inside the project scope. See the [execution contract](plan/11-execution-contracts.md) for the required `kind`, per-file actions, checks and PR request mapping. Configure `swarm.yml` test paths even for single-agent use.
 - `edit_handoffs`: the stages whose outputs the editor and repair stages see.
 - `pr_notes`: the stages whose points appear in the draft PR.
 

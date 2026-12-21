@@ -27,6 +27,8 @@ def criteria(previous):
 
 
 def rule(stage, previous):
+    if stage == "brainstorm":
+        return "Cite relevant evidence. Give one recommendation with its reason, or compare two real options and recommend A or B."
     if stage in FIELDS:
         labels = FIELDS[stage]
         return (
@@ -77,7 +79,7 @@ def output_shape(stage, previous, available=()):
     if stage in FIELDS:
         points = list(FIELDS[stage])
         if stage == "brainstorm":
-            points[-1] = "A: reason for preferring this approach (or B: reason)"
+            points = ["Recommended approach and reason"]
     elif stage in ("plan-review", "change-review") and criteria(previous):
         points = [f"{key}: explain the concrete evidence" for key in criteria(previous)]
     elif stage == "goal-driven-execution":
@@ -105,6 +107,8 @@ def validate(stage, result, previous, evidence, edit):
             raise InvalidAnswer("Work outside permitted edit scope.")
     if stage in FIELDS and evidence and not paths:
         raise MalformedObservations("Cite relevant evidence paths or stop for missing evidence.")
+    if stage == "brainstorm" and len(points) == 1:
+        return result
     if stage in FIELDS and len(points) != len(FIELDS[stage]):
         raise MalformedObservations(rule(stage, previous))
     if stage == "brainstorm" and (points[0] == points[1] or points[-1].split()[0].rstrip(":.,") not in ("A", "B")):
@@ -126,7 +130,7 @@ def validate(stage, result, previous, evidence, edit):
     return result
 
 
-def vertex_schema(stage, available=()):
+def vertex_schema(stage, available=(), omissions=False):
     """Bound the wire shape. The stage validator still decides which answers are admissible."""
 
     def strings(limit, **item):
@@ -142,6 +146,8 @@ def vertex_schema(stage, available=()):
     }
     if stage in PLANNERS and (stage != "swarm/manager" or "plan" in available):
         fields.update(plan_schema(stage))
+    if omissions:
+        fields["omissions"] = strings(6)
     if stage == "review/triage":
         fields["intents"] = strings(5, enum=["question", "verify", "change", "suggestion", "disagree"])
     elif stage == "swarm/manager":
@@ -157,7 +163,7 @@ def vertex_schema(stage, available=()):
     return {"type": "OBJECT", "properties": fields, "required": ["status", "points", "paths"]}
 
 
-# Paths in work are required edits. Evidence paths can also be read-only references.
+# Paths in work bound the authorized edits. Evidence paths can also be read-only references.
 PLANNERS = (FLOW["files_from"], "swarm/manager", "review/group")
 
 
@@ -206,7 +212,7 @@ def resolve_refs(result, refs):
         return result
 
     result = deepcopy(result)
-    for key, transform in (("paths", path), ("points", expand)):
+    for key, transform in (("paths", path), ("points", expand), ("omissions", expand)):
         if isinstance(result.get(key), list):
             result[key] = [transform(v) for v in result[key]]
     if isinstance(result.get("assignments"), dict):
@@ -274,3 +280,28 @@ def planned(reply, evidence, edit, tree, requests=()):
                 "A behavior change needs an implementation file. For test-only tasks use maintenance."
             )
     return dict(decision, kind=kind, work=work)
+
+
+OMISSION_RULE = (
+    " Some planned files were left unchanged. Reject missing behavior or a file explicitly requested by the user. "
+    "Approve a smaller patch only if each omitted edit is demonstrably unnecessary. For ok add omissions, an array "
+    "of one explanation per unchanged_plan_paths entry in order, each up to 280 characters. "
+    "Cite the concrete implementation or test that covers that behavior. Otherwise return revise."
+)
+
+
+def validate_omissions(paths, reasons):
+    from goose.runner.agents import InvalidAnswer, MalformedObservations
+    from goose.runner.progress import SECRET
+
+    if SECRET.search(json.dumps(reasons, ensure_ascii=False)):
+        raise InvalidAnswer("Omission explanation contains apparent credentials.")
+    if (
+        not isinstance(reasons, list)
+        or len(reasons) != len(paths)
+        or any(
+            not isinstance(reason, str) or not reason.isprintable() or len(reason) > 280 or not reason.strip()
+            for reason in reasons
+        )
+    ):
+        raise MalformedObservations(OMISSION_RULE)

@@ -29,12 +29,16 @@ flowchart TD
   A --> W[Grant only required writes]
   W --> D{Actual changed paths}
   D -->|Outside plan| X[Stop]
-  D -->|Missing| B{Repair budget left?}
+  D -->|Eligible smaller patch| I
+  D -->|Incomplete| B{Repair budget left?}
   B -->|Yes| W
   B -->|No| X
   D -->|Complete| I[Review behavior and diff]
   I -->|Clarification or unsafe| X
-  I --> F[Focused and full checks]
+  I -->|Smaller patch| C{Reviewer justification and comparative tests?}
+  C -->|Yes| F
+  C -->|No| B
+  I -->|All files| F[Focused and full checks]
   F -->|Rejected or failed| B
   F -->|Accepted and passing| P{Task type}
   P -->|New task| N[Draft for a human]
@@ -43,11 +47,11 @@ flowchart TD
   V --> H
 ```
 
-The diagram shows the normal path. For new tasks only, an independently approved candidate with failing tests on the final attempt can still produce the existing **Tests failing** draft. A rejected or incomplete candidate never qualifies. An existing PR requires passing checks before an update. A question alone causes no branch write.
+See [smaller patch criteria](12-harness-review.md) for the extra verification route. Only changes covering the full work list qualify for a failing draft. For new tasks only, an independently approved candidate with failing tests on the final attempt can still produce the existing **Tests failing** draft. A rejected or incomplete candidate never qualifies. An existing PR requires passing checks before an update. A question alone causes no branch write.
 
 ## What the runner records
 
-The planning field `paths` means supporting evidence. The `work` list names required edits. A helper that can be reused without editing belongs in evidence. A file goes in work only when it must change. An illustrative fragment follows.
+The planning field `paths` means supporting evidence. The `work` list names planned edits and bounds write access. A helper that can be reused without editing belongs in evidence. A file goes in work only when it must change. An illustrative fragment follows.
 
 ```json
 {
@@ -73,7 +77,7 @@ A touched file can still contain a wrong fix. Mechanical coverage does not estab
 
 ## Three distinct operating patterns
 
-**Single agent.** Context identifies current behavior. Brainstorm compares approaches. Assumption checking resolves ambiguity. Simplification selects the smallest solution. File planning defines work. Acceptance checks define measurable outcomes. Plan review approves or stops. The editor follows that decision. For a bug, reproduce the specific failure, restore the invariant and keep a control case. For a feature, connect public usage to implementation and test boundaries and old defaults. Stop before expanding scope. When a clarification arises during editing or change review, resume rebuilds planning with the user's answer.
+**Single agent.** Context identifies current behavior. Brainstorm recommends an approach and compares real alternatives when useful. Assumption checking resolves ambiguity. Simplification selects the smallest solution. File planning defines work. Acceptance checks define measurable outcomes. Plan review approves or stops. The editor follows that decision. For a bug, reproduce the specific failure, restore the invariant and keep a control case. For a feature, connect public usage to implementation and test boundaries and old defaults. Stop before expanding scope. When a clarification arises during editing or change review, resume rebuilds planning with the user's answer.
 
 **Swarm.** The manager chooses investigations and integrates reports. Only the manager receives team memory. It assigns the pending files to their owners and gives each a specific objective. Writers see their own work, evidence and allowed files. The runner enforces ownership and merges file data for independent review and checks. On repair the manager can route just the affected work. Calls are sequential. Splitting tightly coupled work can cost more than one editor.
 

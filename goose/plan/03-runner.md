@@ -18,7 +18,7 @@
 | Prompt in execution order | Decision or evidence |
 | --- | --- |
 | [context.md](../prompts/singleAgent/context.md) | Identify current behavior, locations, conventions and gaps. |
-| [brainstorm.md](../prompts/singleAgent/brainstorm.md) | Compare alternatives, including no change when warranted. |
+| [brainstorm.md](../prompts/singleAgent/brainstorm.md) | Recommend an approach and compare alternatives when useful. |
 | [think-before-coding.md](../prompts/singleAgent/think-before-coding.md) | State assumptions and surface missing decisions. |
 | [simplicity-first.md](../prompts/singleAgent/simplicity-first.md) | Choose the smallest complete approach and existing helpers. |
 | [surgical-changes.md](../prompts/singleAgent/surgical-changes.md) | Name files, symbols and boundaries. |
@@ -53,6 +53,6 @@ Setup can download dependencies against a clean read-only base. Checks use fresh
 
 ### Single-agent contracts
 
-The runner holds a dictionary keyed by stage. Each planning call gets a snapshot of earlier accepted handoffs. The editor gets selected handoffs and [required work by file](11-execution-contracts.md). Read-only evidence stays separate. A missing change is routed to repair before diff review. The reviewer gets the diff and requirements. See [contracts.py](../runner/contracts.py) for the exact point order, counts and evidence rules. Goal points become R1 through R4. Plan and change approval require one ordered explanation per ID. This checks coverage structure. Correctness still requires independent tests and human review. Version 2 checkpoints reject older layouts and revalidate the planning prefix before fresh editing.
+The runner holds a dictionary keyed by stage. Each planning call gets a snapshot of earlier accepted handoffs. The editor gets selected handoffs and [required work by file](11-execution-contracts.md). Read-only evidence stays separate. Missing edits normally go to repair. A [smaller bug or feature patch](12-harness-review.md) can qualify for independent review and comparative checks. The reviewer gets the diff and requirements. See [contracts.py](../runner/contracts.py) for the exact point order, counts and evidence rules. Goal points become R1 through R4. Plan and change approval require one ordered explanation per ID. This checks coverage structure. Correctness still requires independent tests and human review. Version 2 checkpoints reject older layouts and revalidate the planning prefix before fresh editing.
 
 During an edit or repair, a provider failure can leave salvageable work. Only fresh files can proceed after an outage. A repair reproducing a previously rejected file set consumes an attempt without another review. Human reviewers still decide whether to merge.

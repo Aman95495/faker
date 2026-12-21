@@ -267,7 +267,7 @@ def docker(*args, timeout=180):
         raise Refusal(f"Docker infrastructure or dependency setup failed ({args[0]}).") from exc
 
 
-def run_check(image, source, command, label, echo=True):
+def run_check(image, source, command, label, echo=True, contrast=False):
     name = f"goose-check-{uuid.uuid4().hex}"
     tail = bytearray()
     start = [
@@ -337,6 +337,8 @@ def run_check(image, source, command, label, echo=True):
     details = "".join(char if char.isprintable() or char == "\n" else " " for char in details)
     for line in details.splitlines()[-18:] if echo else ():
         print(f"  | {line[:400]}", flush=True)
+    if contrast and status not in (0, 1):
+        return "inconclusive", details
     verdict = "failed" if status else "passed"
     if echo:
         log("check", f"{label} {verdict}")
@@ -435,7 +437,7 @@ class Checks:
             if args[-1]:
                 subprocess.run(["docker", *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
 
-    def __call__(self, files, attempt):
+    def candidate_tree(self, files, attempt):
         self.ensure()
         source = self.temp / f"attempt-{attempt}-{uuid.uuid4().hex}"
         snapshot(self.tree, source)
@@ -446,6 +448,20 @@ class Checks:
             else:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(value.encode())
+        return source
+
+    def contrast(self, files, tests):
+        """Use identical changed tests against the pinned base and candidate, never model-supplied commands."""
+        command = [*self.settings["targeted"], *sorted(tests)]
+        statuses = []
+        for label, changes in (("base", {p: files[p] for p in tests}), ("candidate", files)):
+            source = self.candidate_tree(changes, label)
+            verdict, _ = run_check(self.image, source, command, "changed tests on " + label, contrast=True)
+            statuses.append(verdict)
+        return tuple(statuses)
+
+    def __call__(self, files, attempt):
+        source = self.candidate_tree(files, attempt)
         results, diagnostics = {}, {}
         for kind in ("focused", "full"):
             for index, command in enumerate(self.settings[kind], 1):
@@ -471,6 +487,8 @@ def model_stage(display, stage, packet, ask, validate, workspace=None):
     request = packet["task"] + "".join(f"\n\nClarification: {text}" for text in packet.get("clarifications", []))
     guidance = instructions + "\n" + contracts.rule(stage, packet["handoffs"])
     contract += contracts.shape(stage, packet["handoffs"], packet.get("available", ()))
+    if packet.get("unchanged_plan_paths"):
+        contract += contracts.OMISSION_RULE
     if workspace and stage.startswith("swarm/"):
         contract = contract.replace(" and the focused checks pass", "")
     details = [
@@ -676,6 +694,23 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
     return implement(tree, settings, packet, ask, checks, state, team)
 
 
+def contrast_paths(files, missing, kind, settings, review_round):
+    """Only new behavior tasks with real test and non-test edits qualify for a smaller patch."""
+    if not missing or review_round or kind not in ("bug", "feature") or not settings.get("targeted"):
+        return []
+    from goose.runner.swarm import configuration, owner
+
+    patterns = configuration()["test_paths"]
+    tests = [p for p in files if owner(p, patterns) == "tester"]
+    if (
+        any(p.startswith(("-", "@")) or not files[p] for p in tests)
+        or not any(files[p] for p in files if p not in tests)
+        or any(owner(p, patterns) == "tester" for p in missing)
+    ):
+        return []
+    return tests
+
+
 def implement(tree, settings, packet, ask, checks, state, team=None, review_round=False):
     """Shared safety and test gates after a strategy has accepted a plan."""
     handoffs, evidence, task = packet["handoffs"], packet["evidence"], packet["task"]
@@ -691,7 +726,7 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
         "Approved work",
         [
             (
-                "Required changes",
+                "Planned changes",
                 "\n".join(f"{path} — {item['action']} · Check: {item['check']}" for path, item in work.items()),
             )
         ],
@@ -768,7 +803,8 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
             log("attempt", f"{attempt} invalid: {feedback[0]}")
             continue
         missing = [path for path in work if path not in proposed]
-        if missing:
+        contrast = contrast_paths(proposed, missing, plan["kind"], settings, review_round)
+        if missing and not contrast:
             files = proposed
             reason = "Incomplete plan. Missing edits: " + ", ".join(missing)
             feedback = ["Complete the pending work. If the plan is invalid, request clarification.", *feedback[:3]]
@@ -813,17 +849,30 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
         diff = candidate_diff(tree, files)
 
         def assess(reply):
+            reasons = None
+            if missing and isinstance(reply, dict) and reply.get("status") == "ok":
+                reply = reply.copy()
+                reasons = reply.pop("omissions", None)
+                contracts.validate_omissions(missing, reasons)
             verdict = contracts.validate(
                 "change-review", handoff(reply, {*evidence, *files}), handoffs, evidence, settings["edit"]
             )
             if verdict["status"] == "ok" and set(verdict["paths"]) != set(files):
                 raise MalformedObservations("Approval must cite every changed file and only changed files.")
+            if reasons:
+                verdict["omissions"] = reasons
             return verdict
 
         review = model_stage(
             review_step,
             "swarm/reviewer" if team and not review_round else prefix + "change-review",
-            dict(packet, diff=diff, handoffs={} if team else handoffs, changed_paths=sorted(files)),
+            dict(
+                packet,
+                diff=diff,
+                handoffs={} if team else handoffs,
+                changed_paths=sorted(files),
+                unchanged_plan_paths=missing,
+            ),
             ask,
             assess,
         )
@@ -840,6 +889,17 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
             rejected.append(files.copy())
         feedback = review["points"]
         try:
+            if contrast and review["status"] == "ok":
+                before, after = bounded(verify_step, lambda _: checks.contrast(files, contrast))
+                emit(verify_step, "active", f"Changed tests on base: {before}, on candidate: {after}")
+                if (before, after) != ("failed", "passed"):
+                    feedback = [
+                        "The changed tests did not fail on the base and pass on the candidate. Recheck the behavior without weakening tests."
+                    ]
+                    state["feedback"] = feedback
+                    history.append(dict(attempt=attempt, review="invalid", checks={}))
+                    emit(verify_step, "failed", "Insufficient evidence for a smaller patch")
+                    continue
             results, failures = bounded(verify_step, lambda _: checks(files, attempt))
         except (Refusal, OSError, TransientError) as error:
             emit(verify_step, "failed", str(error))
@@ -855,11 +915,16 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
             verification,
         )
         history.append({"attempt": attempt, "review": review["status"], "checks": results})
-        if review["status"] == "ok" and (not failures or attempt == 3):
+        if review["status"] == "ok" and (not failures or (attempt == 3 and not missing)):
             outcome = "tests_failing" if failures else "passed"
             notes = [
                 point for stage in (handoffs if dedicated else FLOW["pr_notes"]) for point in handoffs[stage]["points"]
             ]
+            if missing:
+                notes.insert(
+                    0, "Smaller patch approved. Changed tests failed on the original code and passed on this candidate."
+                )
+                notes[1:1] = [f"Unchanged {path}: {why}"[:280] for path, why in zip(missing, review["omissions"])]
             result = {
                 "base": tree.sha,
                 "files": files,

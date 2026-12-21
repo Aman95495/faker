@@ -139,6 +139,8 @@ class Agent:
         if stage in ("swarm/implementer", "swarm/tester"):
             contract = contract.replace(" and the focused checks pass", "")
         contract += contracts.shape(stage, packet.get("handoffs", {}), packet.get("available", ()))
+        if packet.get("unchanged_plan_paths"):
+            contract += contracts.OMISSION_RULE
         return f"{guidance.strip()} {contract} Output only the JSON object."
 
     def embedded(self, stage, packet, workspace=None):
@@ -324,7 +326,13 @@ class GooseAgent(Agent):
         command += ["--output-format", "json", "--max-turns", str(SESSION_TURNS if workspace else 3)]
         session = nullcontext([])
         if self.vertex:
-            schema = None if workspace else contracts.vertex_schema(stage, packet.get("available", ()))
+            schema = (
+                None
+                if workspace
+                else contracts.vertex_schema(
+                    stage, packet.get("available", ()), bool(packet.get("unchanged_plan_paths"))
+                )
+            )
             session = vertex_session(
                 env,
                 self.key,

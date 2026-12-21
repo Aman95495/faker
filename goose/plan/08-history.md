@@ -2,6 +2,10 @@
 
 Use this record when the workflow, prompts, configuration, tests or dashboard change. The [project timeline](01-project.md) covers the original proof of concept.
 
+## December 21, 2026 · Evidence for smaller patches
+
+The [workflow review](12-harness-review.md) records a startup regression after an unnecessary edit. Shorter prompts allow one sound recommendation and flexible investigation. New behavior tasks can leave an unnecessary implementation file unchanged under additional review and testing. PR request coverage stays strict. Local checks passed. The revised behavior has no hosted comparison yet.
+
 ## December 2026 · Documentation baseline
 
 - **Available** — [PR #11](https://github.com/Aman95495/faker/pull/11) merged at `6da9cec9`. It includes the reorganized runner, session tools, file input, checkpoint resume, provider adapters and metro dashboard. Both Goose checks passed. The Ubuntu Python 3.14 setup hit HTTP 403 from a package server and five sibling jobs were canceled.

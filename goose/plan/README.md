@@ -17,6 +17,7 @@ Goose takes a maintenance request, works on a temporary copy of the project in G
 | [09 · Follow up on a PR](09-pr-feedback.md) | Repeated review rounds, same-branch updates and automatic thread replies in either mode |
 | [10 · Redesign checklist](10-delivery.md) | Implementation status and historical benchmark controls |
 | [11 · Executing an approved plan](11-execution-contracts.md) | Work items, delegated ownership, PR mapping, research and evidence |
+| [12 · Reviewing the workflow](12-harness-review.md) | Smaller patches, evidence and evaluation limits |
 
 **Reading locally** — Open this file in Markdown Preview in VS Code. The three diagrams are ordinary SVG files and open independently. [Current execution](03-execution.svg) · [Swarm coordination](06-coordination.svg)
 
