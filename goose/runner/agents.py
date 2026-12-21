@@ -34,6 +34,9 @@ SESSION_CONTRACT = (
     "essential decision is missing, or no_change if the task is already satisfied."
 )
 SESSION_TOOLS = ("list_files", "search", "read_file", "replace_in_file", "create_file", "delete_file", "run_tests")
+OUTPUT_LIMIT = (
+    "The last model response reached its output token limit. Check saved work and continue with a smaller change."
+)
 SESSION_TURNS = 40
 SESSION_SECONDS = 900
 PACKET_GUIDE = (
@@ -223,6 +226,8 @@ class Agent:
                     if re.search(r'\\?"status\\?"\s*:\s*\\?"(?:unsafe|needs_clarification|revise)\\?"', text):
                         raise Refusal(f"{stage} returned a malformed stop or review verdict.") from None
                     if workspace:
+                        if getattr(run, "output_limited", False) is True:
+                            return {"status": "ok", "points": [], "error": OUTPUT_LIMIT}
                         return {"status": "ok", "points": [], "error": "The session ended without a valid summary."}
                     if not problem and isinstance(
                         error, (json.JSONDecodeError, KeyError, TypeError, MalformedObservations)
@@ -325,7 +330,11 @@ class GooseAgent(Agent):
         command = [str(self.tools / "goose-bin/goose"), "run", "--recipe", str(recipe), "--no-session", "--quiet"]
         command += ["--output-format", "json", "--max-turns", str(SESSION_TURNS if workspace else 3)]
         session = nullcontext([])
+        finishes = []
         if self.vertex:
+            if workspace and self.settings["model"] == "gemini-3.8-flash":
+                # Reasoning and the workspace tool call share this per-response limit.
+                env["GOOSE_MAX_TOKENS"] = "8192"
             schema = (
                 None
                 if workspace
@@ -339,6 +348,7 @@ class GooseAgent(Agent):
                 self.settings["model"],
                 schema,
                 lambda usage: record(self.display, stage, self.settings, usage),
+                finishes=finishes,
             )
         with session as statuses:
             result = subprocess.run(
@@ -350,6 +360,7 @@ class GooseAgent(Agent):
                 timeout=SESSION_SECONDS if workspace else 115,
                 check=False,
             )
+        result.output_limited = bool(finishes and finishes[-1] == "MAX_TOKENS")
         if result.returncode and statuses and statuses[-1] >= 400:
             result.stderr = (result.stderr or b"") + f" HTTP {statuses[-1]}".encode()
         return result

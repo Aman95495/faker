@@ -2,6 +2,10 @@
 
 Use this record when the workflow, prompts, configuration, tests or dashboard change. The [project timeline](01-project.md) covers the original proof of concept.
 
+## December 21, 2026 · Editing response budget
+
+A separate feature trial reached the output token limit in all three editing sessions. The [local correction](12-harness-review.md) passed 109 tests and dashboard checks. Its effect on model behavior remains unmeasured.
+
 ## December 21, 2026 · Brainstorming validation
 
 A hosted trial stopped on brainstorming format twice. The local [validation change](12-harness-review.md) passed 108 tests on both supported trial interpreters and a portable checkout.

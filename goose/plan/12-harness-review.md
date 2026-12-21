@@ -33,3 +33,9 @@ Compare matched trials using the same issue text, pre-fix source, model, budget 
 The first repeat stopped before editing. The model calls completed, but the validator required either one point or a rigid three-point comparison with a letter prefix. A recommendation split into a proposal and a reason failed in a local reproduction. We cannot determine the precise rejected form from the redacted logs.
 
 Brainstorming now uses the shared one-to-four point limit and citation checks. No downstream code branches on a leading letter. The planning reviewer still evaluates whether the recommendation fits the task. The stricter work, permission and acceptance checks remain in place.
+
+## Editing follow-up
+
+On the same runner revision, the feature trial passed planning. All three attempts then ended with Vertex MAX_TOKENS. In each last response about 3,930 tokens went to reasoning and 160–164 to the candidate. No write tool was called. The logs do not reveal what would have been generated with more room.
+
+The local adapter requests up to 8,192 output tokens for Gemini 3.8 Flash workspace calls only, within the [published model limit](https://docs.cloud.google.com/gemini/platform/models/gemini/3-8-flash). It keeps planning at 4,096. A malformed summary after a confirmed cutoff gives the next repair a safe reason. A later stop or absent finish code clears the earlier reason. No attempt or permission was added. Test this against both tasks before deciding whether the potential extra cost is justified.

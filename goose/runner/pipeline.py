@@ -19,6 +19,7 @@ from pathlib import Path
 from goose.runner import contracts
 from goose.runner.agents import (
     HANDOFF_CONTRACT,
+    OUTPUT_LIMIT,
     SESSION_CONTRACT,
     Agent,
     InvalidAnswer,
@@ -556,7 +557,9 @@ def session_result(result):
     points = result.get("points")
     reply = {"status": result["status"], "points": points if points and not observations_error(points) else []}
     if isinstance(result.get("error"), str):
-        reply["error"] = "The session ended without a valid summary."
+        reply["error"] = (
+            OUTPUT_LIMIT if result["error"] == OUTPUT_LIMIT else "The session ended without a valid summary."
+        )
     return reply
 
 

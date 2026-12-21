@@ -89,6 +89,38 @@ class VertexTests(unittest.TestCase):
         self.assertEqual(upstream.request.call_args.args[2], body)
         log.assert_called_once_with("check", "Vertex finish MAX_TOKENS")
 
+    @patch("goose.runner.vertex.http.client.HTTPSConnection")
+    def test_workspace_limit_is_specific_to_last_response(self, https):
+        import subprocess
+
+        from goose.runner.agents import OUTPUT_LIMIT
+        from goose.runner.pipeline import session_result
+
+        reply = https.return_value.getresponse.return_value
+        reply.status = 200
+        limited = b'data: {"candidates":[{"finishReason":"MAX_TOKENS"}]}'
+        stopped = b'data: {"candidates":[{"finishReason":"STOP"}]}'
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.dict(os.environ, RUNNER_TEMP=temp, GOOSE_PRIVATE="true", GOOSE_PRIVATE_VERTEX_API_KEY="example"),
+            patch("goose.runner.agents.subprocess.run") as run,
+        ):
+            agent = GooseAgent(Path(temp), SETTINGS)
+            for sequence in ((limited,), (limited, stopped), (limited, b"data: {}")):
+
+                def invoke(*args, env, **kwargs):
+                    self.assertEqual(env["GOOSE_MAX_TOKENS"], "8192")
+                    for event in sequence:
+                        reply.read1.side_effect = [event, b""]
+                        self.assertEqual(post(env)[0], 200)
+                    return subprocess.CompletedProcess([], 0, stdout=b"invalid", stderr=b"")
+
+                run.side_effect = invoke
+                result = agent("edit", {"task": "Example"}, workspace=["workspace"])
+                self.assertEqual(session_result(result)["error"] == OUTPUT_LIMIT, sequence[-1] == limited)
+            untrusted = session_result(dict(status="ok", error="sensitive untrusted detail"))
+            self.assertNotIn("sensitive", untrusted["error"])
+
     def test_requires_dedicated_private_key(self):
         for private, key in (("true", ""), ("false", "example")):
             with patch.dict(
@@ -114,6 +146,7 @@ class VertexTests(unittest.TestCase):
         ):
 
             def invoke(*args, env, **kwargs):
+                self.assertEqual(env["GOOSE_MAX_TOKENS"], "4096")
                 self.assertEqual(env["GOOSE_PROVIDER"], "google")
                 self.assertNotIn("example", env.values())
                 self.assertEqual(post(env, token="wrong")[0], 403)

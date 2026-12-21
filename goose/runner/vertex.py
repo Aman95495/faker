@@ -24,7 +24,7 @@ def structured_request(body, model, schema):
     return json.dumps(data, ensure_ascii=False).encode()
 
 
-def report_finish(line):
+def report_finish(line, finishes=None):
     """Only log known finish categories and numeric counts, even on rejected output."""
     if not line.startswith(b"data:"):
         return
@@ -33,6 +33,8 @@ def report_finish(line):
         for candidate in item.get("candidates", []):
             reason = candidate.get("finishReason")
             if reason in ("STOP", "MAX_TOKENS", "SAFETY", "MALFORMED_FUNCTION_CALL", "RECITATION"):
+                if finishes is not None:
+                    finishes[-1:] = [reason]
                 usage = item.get("usageMetadata", {})
                 counts = " ".join(
                     f"{k}={usage[k]}"
@@ -47,7 +49,7 @@ def report_finish(line):
 
 
 @contextmanager
-def vertex_session(env, key, model, schema=None, meter=None):
+def vertex_session(env, key, model, schema=None, meter=None, finishes=None):
     # Goose speaks the Gemini Developer API. Keep the Vertex key out of its process.
     token = secrets.token_hex(32)
     method = f"{model}:streamGenerateContent?alt=sse"
@@ -77,6 +79,8 @@ def vertex_session(env, key, model, schema=None, meter=None):
                     body = structured_request(body, model, schema)
                 except (AttributeError, TypeError, ValueError, RecursionError):
                     return self.send_error(400)
+            if finishes is not None:
+                finishes.append(None)  # A later request must never inherit an earlier stop reason.
             conn = http.client.HTTPSConnection("aiplatform.googleapis.com", timeout=100)
             started = False
             usage = None
@@ -103,8 +107,8 @@ def vertex_session(env, key, model, schema=None, meter=None):
                     if len(pending) > 131072:
                         pending = b""
                     for line in lines:
-                        usage = report_finish(line) or usage
-                usage = report_finish(pending) or usage
+                        usage = report_finish(line, finishes) or usage
+                usage = report_finish(pending, finishes) or usage
             except (OSError, http.client.HTTPException):
                 if not started:
                     statuses.append(502)
