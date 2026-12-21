@@ -44,10 +44,12 @@ class VertexTests(unittest.TestCase):
             ("context", []),
             ("change-review", []),
             ("review/triage", ["intents"]),
-            ("swarm/manager", ["target"]),
+            ("swarm/manager", ["target", "kind", "work"]),
+            ("surgical-changes", ["kind", "work"]),
+            ("review/group", ["kind", "work"]),
             ("swarm/coordinate", ["target", "assignments"]),
         ]:
-            wire = json.loads(structured_request(json.dumps(original), MODEL, vertex_schema(stage, ["tester"])))
+            wire = json.loads(structured_request(json.dumps(original), MODEL, vertex_schema(stage, ["tester", "plan"])))
             self.assertNotIn("tools", wire)
             self.assertNotIn("toolConfig", wire)
             self.assertEqual(wire["contents"], original["contents"])

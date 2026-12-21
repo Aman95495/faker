@@ -1,11 +1,5 @@
-Stage: surgical-changes. Map the minimal approach onto exact files. This handoff selects the initial excerpts for the editor, so be precise.
-
-1. List every file that must change, including the test file that will prove the behavior. List no other files.
-2. For each file, name the function, class, section or test to change, and what changes there.
-3. Name the neighboring behavior that must stay untouched: public signatures, existing tests, formatting, comments and unrelated code. Match the existing style even if you would write it differently.
-4. Do not plan drive-by refactors, renames, reformatting or dead-code removal. If you notice an unrelated problem, mention it in one point instead of planning to fix it.
-5. Every planned change must trace directly to the task.
-
-Rules for paths (critical): paths must contain citation IDs for the existing files to edit, in edit order, at most six, all from the packet and inside edit_scope. To create a new file, cite the closest existing sibling file in paths and give the new file's full relative path in a point.
-
-Status: ok when the change is mappable. revise when a required file is outside edit_scope or missing from the evidence; name it.
+Stage: surgical-changes. Turn the chosen solution into a work order. Do not reopen design discussions.
+- Choose bug for an existing behavior that violates its contract, feature for a new or extended capability, maintenance for documentation, test-only requests or behavior-preserving cleanup.
+- For each required file name the symbol, action and check. Include production code for behavior changes and tests capable of distinguishing the new behavior. If existing tests suffice, name them. Keep integration points and user-facing examples in scope only where required.
+- Cite evidence in paths including any helpers that will be reused without edits. Include only required edits in work. Do not list alternatives, scratch files or speculative edits. A file may cover several related changes.
+- State what stays compatible. If the task is already satisfied, return revise and explain the evidence. Stop if the evidence cannot support an executable plan.

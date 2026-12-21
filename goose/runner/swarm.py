@@ -4,6 +4,7 @@ import json
 import re
 import time
 
+from goose.runner import contracts
 from goose.runner.progress import GOOSE, PLAN_STAGES, SECRET, emit
 from goose.runner.publish import Refusal, allowed_path, matches
 
@@ -124,7 +125,11 @@ class Team:
                     return handoff(reply, evidence)
                 data = reply.copy()
                 target = data.pop("target", None)
-                decision = handoff(data, evidence)
+                decision = (
+                    contracts.planned(data, evidence, self.settings["edit"], self.checks.tree)
+                    if target == "plan"
+                    else handoff(data, evidence)
+                )
                 if SECRET.search(json.dumps(target, ensure_ascii=False)):
                     raise Refusal("Unsafe assignment.")
                 if target not in available:
@@ -202,6 +207,12 @@ class Team:
                     for p in writes
                 ):
                     raise Refusal("Assignment outside permitted file ownership.")
+            planned = {item["path"] for item in packet["work"]}
+            assigned = {path for job in jobs.values() for path in job["write"]}
+            if not assigned <= planned:
+                raise Refusal("Assignment outside approved plan.")
+            if not set(packet["pending"]) <= assigned:
+                raise MalformedObservations("Assign every pending file to its correct owner in this round.")
             return dict(decision, assignments=jobs)
 
         self.budget()
@@ -221,6 +232,13 @@ class Team:
                 role=role,
                 round=attempt,
                 edit_scope=space.write,
+                kind=packet["kind"],
+                work=[
+                    {k: v for k, v in item.items() if k != "requests"}
+                    for item in packet["work"]
+                    if item["path"] in space.write
+                ],
+                pending=[path for path in space.write if path in packet["pending"]],
                 evidence={p: packet["evidence"][p] for p in space.read},
                 handoffs={},
             )
@@ -228,7 +246,11 @@ class Team:
             if result["status"] == "needs_clarification":
                 return result
             files, _ = space.collect()
-            self.send(stage, role, "orchestrator", result["points"], sorted(files), attempt)
+            missing = sorted(set(space.write) - set(files))
+            report = list(result["points"])
+            if missing:
+                report.append("Assigned files still unchanged: " + ", ".join(missing))
+            self.send(stage, role, "orchestrator", report, sorted(files), attempt)
         files, _ = self.integrated()
         emit(stage, "active", f"Integrated {len(files)} files from isolated workspaces")
         return {"status": "ok" if files else result["status"], "points": decision["points"]}

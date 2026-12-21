@@ -169,3 +169,10 @@ Added an optional private [Vertex provider](02-usage.md#vertex-ai-express-mode).
 - Excluded four automation packages in Faker’s `setup.py`. Rebuilt both distributions and verified every Faker package file against the pre-change builds. The manifest check alone passed even when Goose was present.
 - Declared the relay outputs, made workspace test permissions independent of the host and added checks for prompt and action contracts.
 - The hosted retry completed planning but changed only tests. Both repairs repeated the rejected files. The runner correctly prevented publication. Local follow-up shows the remaining test budget, directs repairs to apply a correction, and records safe Vertex finish codes for workspace sessions. Live effectiveness remains unverified.
+
+## 21 December 2026 · Executable plans across workflows
+
+- [Execution contracts and research](11-execution-contracts.md) explain the three routes. All 26 stage prompts were reviewed and updated. Citation numbers are converted to repository paths before handoffs.
+- Separated required changes from evidence. Missing files return to repair. The manager must cover pending work with scoped assignments. The dashboard presents file actions and checks. Editing or diff-review clarification triggers fresh planning on resume.
+- PR rounds retain separate excerpts, map every actionable conversation to work and recheck answers affected by another change. Candidate-dependent replies are held together until confirmed.
+- Local verification passed 100 tests on Python 3.12 and 3.15 and again in a separate installation. The dashboard suite, structural file checks and workflow lint passed. Eight scripted bug and feature scenarios used real Git snapshots and workspace writes. Live Gemini, container checks and publication were not rerun for this change.

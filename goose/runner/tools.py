@@ -75,7 +75,7 @@ TOOLS = [
     },
     {
         "name": "delete_file",
-        "description": "Delete a file you created earlier in this run, such as a scratch reproduction test.",
+        "description": "Remove a file created earlier in this run within your current write grant.",
         "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]},
     },
     {
@@ -110,6 +110,7 @@ class Workspace:
         self.project = config()
         self.owner = settings.get("owner")
         self.readable = set(settings.get("read", []))
+        self.restricted = "write" in settings
         self.assigned = set(settings.get("write", []))
         if self.owner:
             from goose.runner.swarm import configuration
@@ -165,6 +166,8 @@ class Workspace:
                 raise ToolError(
                     "Another specialist owns this path. Do not retry. Finish only your assignment and return."
                 )
+        if self.restricted and path not in self.assigned:
+            raise ToolError("Outside the approved work plan. Request clarification if a different file is needed.")
         if path not in self.changed and len(self.changed) >= MAX_FILES:
             raise ToolError(f"A candidate may change at most {MAX_FILES} files: {', '.join(self.changed)}.")
 

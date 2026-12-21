@@ -5,3 +5,5 @@ Infer intent from the latest human feedback in feedback.messages, the earlier di
 - For verification, cite what the evidence establishes and its limits. If an in-scope regression test is requested, return revise. Never claim execution, edits or results. When evidence is insufficient, say what remains unverified.
 - If materially different interpretations require a developer decision, return needs_clarification and ask one focused question. Do not ask merely because a reviewer phrased a clear suggestion as a question.
 For ok and revise add a top-level intents array with unique values from question, verify, suggestion, change, disagree. Include every relevant intent. Include change exactly for revise. A suggestion may be correct, already implemented, or incompatible. Cite paths and explain any disagreement. Verification requests go to deterministic configured checks. For unsafe or needs_clarification omit intents.
+
+Read current_excerpt together with the PR diff. If a suggestion was already implemented, explain where. When a question also requests a behavior change, preserve both intents and state what the reply must answer.

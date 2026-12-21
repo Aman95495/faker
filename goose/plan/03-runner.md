@@ -41,7 +41,7 @@ Only `ok` advances planning. A request for clarification, revision or an unsafe 
 
 ## Where to customize
 
-[flow.yml](../flow.yml) orders the planning calls. Add a unique stage ID, label and matching Markdown prompt, then update the roles that refer to stages. The runner accepts 1–12 planning stages. `files_from` selects initial editing evidence, `edit_handoffs` selects planning results for the editor and `pr_notes` selects points for the draft. Write permissions come from [project.yml](../project.yml) and protected-path checks.
+[flow.yml](../flow.yml) orders the planning calls. Add a unique stage ID, label and matching Markdown prompt, then update the roles that refer to stages. The runner accepts 1–12 planning stages. `files_from` identifies the stage that returns the file-level work plan and initial editing evidence, `edit_handoffs` selects planning results for the editor and `pr_notes` selects points for the draft. Write permissions come from [project.yml](../project.yml) and protected-path checks.
 
 [edit.md](../prompts/singleAgent/edit.md) guides implementation and test-first work. [change-review.md](../prompts/singleAgent/change-review.md) judges the diff. [repair.md](../prompts/singleAgent/repair.md) directs the editor to reproduce failures and work from the previous files. These steps follow the configurable plan. Keep each prompt within 6,000 characters and avoid recipe template delimiters.
 
@@ -53,6 +53,6 @@ Setup can download dependencies against a clean read-only base. Checks use fresh
 
 ### Single-agent contracts
 
-The runner holds a dictionary keyed by stage. Each planning call gets a snapshot of earlier accepted handoffs. The editor gets selected handoffs. The reviewer gets the diff and requirements. See [contracts.py](../runner/contracts.py) for the exact point order, counts and evidence rules. Goal points become R1 through R4. Plan and change approval require one ordered explanation per ID. This checks coverage structure. Correctness still requires independent tests and human review. Version 2 checkpoints reject older layouts and revalidate the planning prefix before fresh editing.
+The runner holds a dictionary keyed by stage. Each planning call gets a snapshot of earlier accepted handoffs. The editor gets selected handoffs and [required work by file](11-execution-contracts.md). Read-only evidence stays separate. A missing change is routed to repair before diff review. The reviewer gets the diff and requirements. See [contracts.py](../runner/contracts.py) for the exact point order, counts and evidence rules. Goal points become R1 through R4. Plan and change approval require one ordered explanation per ID. This checks coverage structure. Correctness still requires independent tests and human review. Version 2 checkpoints reject older layouts and revalidate the planning prefix before fresh editing.
 
 During an edit or repair, a provider failure can leave salvageable work. Only fresh files can proceed after an outage. A repair reproducing a previously rejected file set consumes an attempt without another review. Human reviewers still decide whether to merge.

@@ -43,7 +43,7 @@ Verification and publication each allow one transient retry. Permanent authentic
 
 **Resume example.** Suppose Think Before Coding asks which exception to keep. Answer with `bash goose/run.sh --resume 123456789 'Keep ValueError for invalid input.'` using the actual run ID. The runner recollects evidence, revalidates saved handoffs in order and reruns the first missing or invalid stage. Even a valid handoff may need human reconsideration if the project changed substantially. Start a new task if the original assumptions no longer apply.
 
-Checkpoints exclude candidate files. Only a completed manual run of the same workflow can supply a checkpoint. A missing or different base commit restarts planning with the original task and clarifications. Unsafe stops, setup failures and some late publication failures can leave no checkpoint. A resume gets a new run ID and can create a separate draft. Check existing drafts first.
+Checkpoints exclude candidate files. Only a completed manual run of the same workflow can supply a checkpoint. A clarification during editing or change review, a missing base or a different base commit restarts planning with the original task and clarifications. Unsafe stops, setup failures and some late publication failures can leave no checkpoint. A resume gets a new run ID and can create a separate draft. Check existing drafts first.
 
 [Guide](README.md) · [Next — File map](05-files.md)
 

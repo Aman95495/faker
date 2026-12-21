@@ -40,6 +40,28 @@ class OwnershipTests(unittest.TestCase):
             self.assertEqual(ask.call_count, 2)
         self.checks.workspace.assert_not_called()
 
+    def test_manager_must_cover_all_pending_work_before_either_writer_starts(self):
+        from goose.runner.agents import MalformedObservations
+
+        paths = ["tests/a.py", "faker/app.py"]
+        packet = dict(
+            task="Fix",
+            evidence=dict.fromkeys(paths, "x"),
+            handoffs={},
+            work=[dict(path=p) for p in paths],
+            pending=paths,
+        )
+        reply = dict(
+            status="ok",
+            target="tester",
+            paths=["@1"],
+            points=["Assign tests"],
+            assignments={"tester": dict(objective="Check this", read=["@1"], write=["@1"])},
+        )
+        with self.assertRaisesRegex(MalformedObservations, "pending"):
+            self.team.execute("edit", packet, Mock(return_value=reply), 1)
+        self.checks.workspace.assert_not_called()
+
     def test_tools_reject_cross_role_writes(self):
         for role, blocked in (("tester", "faker/code.py"), ("implementer", "tests/test_example.py")):
             space = Workspace(dict(root=self.root, state=self.root / "state", owner=role, stage="edit", image="image"))
@@ -105,7 +127,16 @@ class OwnershipTests(unittest.TestCase):
             calls.append(stage)
             ok = dict(status="ok", points=["Assess behavior"], paths=["faker/code.py"])
             if stage == "swarm/manager":
-                return dict(ok, target="architect" if not packet["memory"] else "plan")
+                if not packet["memory"]:
+                    return dict(ok, target="architect")
+                return dict(
+                    ok,
+                    target="plan",
+                    kind="bug",
+                    work=[dict(path=p, action="Fix", check="Test") for f in files.values() for p in f],
+                )
+            if stage == "swarm/reviewer":
+                return dict(ok, paths=["tests/check.py", "faker/code.py"])
             if stage == "swarm/coordinate":
                 roles = ["tester", "implementer"] if packet["round"] == 1 else ["implementer"]
                 return dict(
@@ -117,6 +148,8 @@ class OwnershipTests(unittest.TestCase):
                 )
             if stage in ("swarm/implementer", "swarm/tester", "swarm/architect"):
                 self.assertEqual(packet["handoffs"], {})
+                if stage in ("swarm/tester", "swarm/implementer"):
+                    self.assertEqual([i["path"] for i in packet["work"]], list(files[packet["role"]]))
                 for key in ("messages", "memory", "diff", "failed_checks", "review"):
                     self.assertNotIn(key, packet)
                 if stage == "swarm/implementer":

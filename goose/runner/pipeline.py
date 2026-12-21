@@ -355,6 +355,8 @@ class AgentWorkspace:
     def tool_server(self, stage):
         settings = {"root": str(self.root), "state": str(self.state), "stage": stage, "image": self.image}
         settings["events"] = os.environ.get("GOOSE_EVENTS", "")
+        if hasattr(self, "write") and not hasattr(self, "owner"):
+            settings["write"] = self.write
         if hasattr(self, "owner"):
             settings.update(owner=self.owner, read=self.read, write=self.write)
         return [sys.executable, "-B", str(GOOSE / "runner" / "tools.py"), json.dumps(settings)]
@@ -479,6 +481,8 @@ def model_stage(display, stage, packet, ask, validate, workspace=None):
         details.append(
             ("Repository excerpts", "\n\n".join(f"{path}\n{text}" for path, text in packet["evidence"].items()))
         )
+    if packet.get("pending"):
+        details.append(("Pending files", "\n".join(packet["pending"])))
     if packet["handoffs"] or "requests" in packet or "feedback" in packet:
         used = {key: packet[key] for key in ("handoffs", "requirements", "requests", "feedback") if packet.get(key)}
         emit(display, "active", "Reading prior decisions", [("Stage context", json.dumps(used, ensure_ascii=False))])
@@ -499,24 +503,18 @@ def model_stage(display, stage, packet, ask, validate, workspace=None):
     emit(display, "active", "Starting the agent session" if workspace else "Preparing the model request", details)
 
     def invoke(correction):
-        refs = {f"@{i}": p for i, p in enumerate(packet["evidence"], 1)}
+        paths = dict.fromkeys([*packet["evidence"], *packet.get("changed_paths", [])])
+        refs = {f"@{i}": p for i, p in enumerate(paths, 1)}
         request = dict(packet, citation_paths=refs)
         if correction:
             request["schema_repair"] = correction
         if workspace:
             # A retried or repair session starts fresh: tell it what earlier sessions left in the files.
             request = dict(request, workspace_state=workspace.summary())
-            return validate(ask(stage, request, workspace=workspace.tool_server(display)))
-        result = ask(stage, request)
-        if stage == "swarm/coordinate" and isinstance(result, dict) and isinstance(result.get("assignments"), dict):
-            for job in result["assignments"].values():
-                if isinstance(job, dict):
-                    for key in ("read", "write"):
-                        if isinstance(job.get(key), list):
-                            job[key] = [refs.get(p, p) if isinstance(p, str) else p for p in job[key]]
-        if isinstance(result, dict) and isinstance(result.get("paths"), list):
-            result = dict(result, paths=[refs.get(p, p) if isinstance(p, str) else p for p in result["paths"]])
-        return validate(result)
+            result = ask(stage, request, workspace=workspace.tool_server(display))
+        else:
+            result = ask(stage, request)
+        return validate(contracts.resolve_refs(result, refs))
 
     try:
         # The free tier often answers 503 or 429 for a minute or two; model calls get two waits.
@@ -557,7 +555,12 @@ def finish_handoff(stage, result):
     )
 
 
-def restore(saved, evidence, edit):
+def planning_reply(stage, result, handoffs, evidence, edit, tree):
+    data = contracts.planned(result, evidence, edit, tree) if stage == FLOW["files_from"] else handoff(result, evidence)
+    return contracts.validate(stage, data, handoffs, evidence, edit)
+
+
+def restore(saved, evidence, edit, tree=None):
     """Return the still-valid planning prefix and earlier edit feedback from a checkpoint.
 
     Checkpoints never hold candidate files (artifacts are visible to repository readers), so a resumed run edits from its own base.
@@ -569,8 +572,11 @@ def restore(saved, evidence, edit):
         result = saved_handoffs.get(stage) if isinstance(saved_handoffs, dict) else None
         if not isinstance(result, dict) or result.get("status") != "ok":
             break
+        # Older checkpoints could retain numbers from evidence in a different order.
+        if re.search(r"(?<![\w@])@\d+\b", json.dumps(result, ensure_ascii=False)):
+            break
         try:
-            handoffs[stage] = contracts.validate(stage, handoff(result, evidence), handoffs, evidence, edit)
+            handoffs[stage] = planning_reply(stage, result, handoffs, evidence, edit, tree)
         except InvalidAnswer:
             break
     if len(handoffs) < len(PLAN_STAGES):
@@ -599,7 +605,9 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
     state = {} if state is None else state
     emit(PLAN_STAGES[0], "active", "Collecting repository context")
     try:
-        evidence, terms = context(tree, task, settings)
+        clarifications = saved.get("clarifications", [])
+        query = "\n".join([task, *clarifications])
+        evidence, terms = context(tree, query, settings)
     except (OSError, Refusal) as error:
         emit(PLAN_STAGES[0], "failed", str(error))
         raise
@@ -609,7 +617,10 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
         if saved.get("handoffs") and saved.get("base") != tree.sha:
             log("stage", "Checkpoint base changed or is unknown. Rebuilding the plan.")
             saved = {"clarifications": saved.get("clarifications", [])}
-    handoffs, feedback, failures = restore(saved, evidence, settings["edit"])
+    if saved.get("outcome") in ("edit needs clarification", "change review needs_clarification"):
+        log("stage", "Implementation exposed an unresolved decision. Rebuilding the plan.")
+        saved = {"clarifications": clarifications}
+    handoffs, feedback, failures = restore(saved, evidence, settings["edit"], tree)
     state.update(handoffs=handoffs, feedback=feedback, failures=failures)
     team = None
     if state.get("mode") == "swarm":
@@ -650,7 +661,7 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
             stage,
             request,
             ask,
-            lambda reply: contracts.validate(stage, handoff(reply, evidence), handoffs, evidence, settings["edit"]),
+            lambda reply: planning_reply(stage, reply, handoffs, evidence, settings["edit"], tree),
         )
         finish_handoff(stage, result)
         log("stage", f"{stage} {result['status']}")
@@ -667,7 +678,21 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
     handoffs, evidence, task = packet["handoffs"], packet["evidence"], packet["task"]
     feedback, failures = state.get("feedback", []), state.get("failures", {})
     dedicated = review_round or team is not None
-    chosen = list(evidence) if dedicated else handoffs[FLOW["files_from"]]["paths"]
+    plan = handoffs["review-plan" if review_round else "plan" if team else FLOW["files_from"]]
+    work = {item["path"]: item for item in plan["work"]}
+    chosen = list(evidence) if dedicated else set(plan["paths"]) | set(work)
+    packet = dict(packet, kind=plan["kind"], work=plan["work"])
+    emit(
+        "edit",
+        "active",
+        "Approved work",
+        [
+            (
+                "Required changes",
+                "\n".join(f"{path} — {item['action']} · Check: {item['check']}" for path, item in work.items()),
+            )
+        ],
+    )
     prefix = "review/" if review_round else ""
 
     history, files, workspace = [], {}, None
@@ -680,8 +705,11 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
         verify_step = "verification" if attempt == 1 else f"verification-{attempt}"
         # One workspace for the whole run: each repair session continues from the files the last one left.
         workspace = workspace or team or checks.workspace()
+        if not team:
+            workspace.write = list(work)
         session_packet = dict(
             packet,
+            pending=[path for path in work if path not in files],
             evidence={path: excerpt for path, excerpt in evidence.items() if path in chosen},
             handoffs=handoffs if dedicated else {stage: handoffs[stage] for stage in FLOW["edit_handoffs"]},
             diff=candidate_diff(tree, files) if files else "",
@@ -711,8 +739,11 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
             emit(edit_step, "clarification", "needs clarification: " + " ".join(reply["points"]))
             for point in reply["points"] or ["The agent needs more detail. Resume with the missing decision."]:
                 log("question", point)
+            state["question"] = " ".join(reply["points"])
             return None, "edit needs clarification"
         proposed, actions = workspace.collect()
+        if set(proposed) - set(work):
+            raise Refusal("Candidate contains changes outside the approved work plan.")
         try:
             if proposed:
                 tree.validate(proposed, settings)
@@ -720,7 +751,9 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
         except MalformedObservations as exc:
             proposed, reply["error"] = {}, str(exc)[:280]
         if not proposed:
-            if reply["status"] == "no_change" and not files:
+            first_candidate = not files
+            files = {}
+            if reply["status"] == "no_change" and first_candidate:
                 emit(edit_step, "stopped", "No change needed", [("Agent actions", "\n".join(actions))])
                 return None, "no change"
             feedback = [reply.get("error") or "The session left no valid change in the files."]
@@ -730,6 +763,18 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
             emit(review_step, "skipped", "No valid candidate to review")
             emit(verify_step, "skipped", "No valid candidate to verify")
             log("attempt", f"{attempt} invalid: {feedback[0]}")
+            continue
+        missing = [path for path in work if path not in proposed]
+        if missing:
+            files = proposed
+            reason = "Incomplete plan. Missing edits: " + ", ".join(missing)
+            feedback = ["Complete the pending work. If the plan is invalid, request clarification.", *feedback[:3]]
+            state["feedback"] = feedback
+            history.append(dict(attempt=attempt, review="invalid", checks={}))
+            emit(edit_step, "failed", reason, [("Agent actions", "\n".join(actions))])
+            emit(review_step, "skipped", "Pending approved changes")
+            emit(verify_step, "skipped", "Incomplete candidate")
+            log("attempt", reason)
             continue
         if proposed in rejected:
             files = proposed  # The next repair must see the diff actually in the workspace.
@@ -763,20 +808,29 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
             ],
         )
         diff = candidate_diff(tree, files)
+
+        def assess(reply):
+            verdict = contracts.validate(
+                "change-review", handoff(reply, {*evidence, *files}), handoffs, evidence, settings["edit"]
+            )
+            if verdict["status"] == "ok" and set(verdict["paths"]) != set(files):
+                raise MalformedObservations("Approval must cite every changed file and only changed files.")
+            return verdict
+
         review = model_stage(
             review_step,
-            "swarm/reviewer" if team else prefix + "change-review",
-            dict(packet, diff=diff, handoffs={} if team else handoffs),
+            "swarm/reviewer" if team and not review_round else prefix + "change-review",
+            dict(packet, diff=diff, handoffs={} if team else handoffs, changed_paths=sorted(files)),
             ask,
-            lambda reply: contracts.validate(
-                "change-review", handoff(reply, {*evidence, *files}), handoffs, evidence, settings["edit"]
-            ),
+            assess,
         )
         if team and review["status"] != "unsafe":
             team.send(review_step, "reviewer", "orchestrator", review["points"], review["paths"], attempt)
         finish_handoff(review_step, review)
         log("stage", f"change-review {review['status']}")
         if review["status"] in ("unsafe", "needs_clarification"):
+            if review["status"] == "needs_clarification":
+                state["question"] = " ".join(review["points"])
             state["unsafe"] = review["status"] == "unsafe"
             return None, f"change review {review['status']}"
         if review["status"] == "revise":

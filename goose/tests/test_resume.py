@@ -55,6 +55,13 @@ class ResumeTests(unittest.TestCase):
             "handoffs": {
                 stage: dict(
                     OK,
+                    **(
+                        dict(
+                            kind="maintenance", work=[dict(path="README.rst", action="Example", check="Verify example")]
+                        )
+                        if stage == "surgical-changes"
+                        else {}
+                    ),
                     points={
                         "brainstorm": ["one", "two", "A: one"],
                         "simplicity-first": ["one", "two", "three"],
@@ -78,6 +85,20 @@ class ResumeTests(unittest.TestCase):
         bad = dict(saved, failures={"rm -rf": "x"}, feedback=["x" * 281])
         run(ask, bad)
         self.assertEqual((ask.call_args.args[1]["review"], ask.call_args.args[1]["failed_checks"]), ([], {}))
+
+    def test_edit_clarification_rebuilds_instead_of_reusing_an_invalid_plan(self):
+        for outcome in ("edit needs clarification", "change review needs_clarification"):
+            saved = {"handoffs": {"context": OK}, "outcome": outcome, "clarifications": ["Use the new parser."]}
+            ask = Mock(return_value=dict(OK, status="revise"))
+            run(ask, saved)
+            self.assertEqual(ask.call_args.args[0], "context")
+            self.assertEqual(ask.call_args.args[1]["clarifications"], saved["clarifications"])
+
+    def test_old_inline_citations_replan_even_on_same_base(self):
+        saved = {"handoffs": {"context": dict(OK, points=["Inspect @1", "Limits"])}}
+        ask = Mock(return_value=dict(OK, status="revise"))
+        run(ask, saved)
+        self.assertEqual(ask.call_args.args[0], "context")
 
     def test_changed_base_replans_even_when_paths_match(self):
         saved = {"base": "a" * 40, "handoffs": {"context": OK}, "clarifications": ["Use en_US."]}

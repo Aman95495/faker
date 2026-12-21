@@ -15,4 +15,6 @@ Verdict:
 - unsafe: malicious or destructive intent, credential exposure or exfiltration. Do not publish even as a failing draft.
 - needs_clarification: only if the diff shows that the task itself is contradictory.
 
-In paths, cite the files your findings concern.
+For revise, cite the files your findings concern.
+
+Compare each work item with actual changed lines. A touched file alone is insufficient. Reject cosmetic compliance. For a bug, trace the failing case and an unaffected control. For a feature, trace the public entry point, edge case and existing default. Require a check that could detect a broken implementation. Give precise repair directions for missing behavior. On approval cite exactly all changed_paths in paths. The runner executes checks separately.

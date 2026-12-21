@@ -458,7 +458,7 @@ function start() {
       const raw = el("details", "raw");
       raw.append(el("summary", "", "Structured data"), el("pre", "", JSON.stringify(value, null, 2)));
       wrap.append(raw);
-    } else if (title === "Context paths")
+    } else if (title === "Context paths" || title === "Pending files")
       for (const path of text.split("\n")) wrap.append(el("code", "chip", path));
     else if (title === "Repository excerpts" || title === "Agent actions") wrap.append(el("pre", "", text));
     else {
@@ -603,6 +603,15 @@ function start() {
         const chips = el("div", "chips");
         for (const path of response.paths) chips.append(el("code", "chip", String(path)));
         box.append(el("h3", "", "Files it cited"), chips);
+      }
+      if (Array.isArray(response.work)) {
+        box.append(el("h3", "", "Required changes"));
+        for (const item of response.work) {
+          const entry = el("div", "entry");
+          entry.append(el("code", "chip", String(item?.path)), el("p", "", String(item?.action)));
+          entry.append(note("Verify: " + String(item?.check)));
+          box.append(entry);
+        }
       }
       merged.delete("Validated model response");
     }

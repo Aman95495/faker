@@ -24,10 +24,10 @@ HANDOFF_CONTRACT = (
     "Return one JSON object with status (ok, needs_clarification, revise, or unsafe), "
     "points (an array of 1 to 4 nonempty, single-line printable strings, aim for 160 characters each, maximum 280 characters), "
     "and paths (choose up to 6 distinct citation IDs, "
-    'or [] if none apply). For paths use short IDs from citation_paths, for example ["@1"]. Never invent IDs. Use citation IDs for assigned reads and exact paths for new files.'
+    'or [] if none apply). For paths use short IDs from citation_paths, for example ["@1"]. Never invent IDs. Use file names in prose. Citation numbers are local to this call. Use citation IDs for assigned reads and exact paths for new files.'
 )
 SESSION_CONTRACT = (
-    "Work with the workspace tools until your assigned part is done and the focused checks pass. Then reply with only one "
+    "Work with the workspace tools until your assigned part is done and the focused checks pass. When blocked or at budget, state what is incomplete. Reply with only one "
     'JSON object {"status":"ok","points":["what you changed and how you verified it"]} with 1 to 4 single-line '
     "points of at most 280 characters. Use status needs_clarification with the question as the first point if an "
     "essential decision is missing, or no_change if the task is already satisfied."

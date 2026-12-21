@@ -25,7 +25,7 @@
       <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
       <rect width="6" height="62" x="0" y="12" rx="3" fill="#315ac4"/>
       <text x="19" y="35" font-size="20" font-weight="bold" fill="#315ac4">Collect evidence</text>
-      <text x="19" y="63" font-size="16">Tracked public excerpts</text>
+      <text x="19" y="63" font-size="16">Approved file excerpts</text>
     </g>
     <g transform="translate(370 119)">
       <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
@@ -49,13 +49,13 @@
       <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
       <rect width="6" height="62" x="0" y="12" rx="3" fill="#6541a5"/>
       <text x="19" y="35" font-size="20" font-weight="bold" fill="#6541a5">Edit session</text>
-      <text x="19" y="63" font-size="16">Scoped tools and checks</text>
+      <text x="19" y="63" font-size="16">Execute approved work</text>
     </g>
     <g transform="translate(700 254)">
       <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
       <rect width="6" height="62" x="0" y="12" rx="3" fill="#6541a5"/>
       <text x="19" y="35" font-size="20" font-weight="bold" fill="#6541a5">Validate files</text>
-      <text x="19" y="63" font-size="16">Scope, content and syntax</text>
+      <text x="19" y="63" font-size="16">Plan, scope and syntax</text>
     </g>
     <g transform="translate(40 389)">
       <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>

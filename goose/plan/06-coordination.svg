@@ -54,7 +54,7 @@
       <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
       <rect width="6" height="62" x="0" y="12" rx="3" fill="#6541a5"/>
       <text x="19" y="35" font-size="20" font-weight="bold" fill="#6541a5">Manager plan</text>
-      <text x="19" y="63" font-size="16">Evidence and ownership</text>
+      <text x="19" y="63" font-size="16">File tasks and ownership</text>
     </g>
     <g transform="translate(700 389)">
       <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
@@ -66,7 +66,7 @@
       <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>
       <rect width="6" height="62" x="0" y="12" rx="3" fill="#914814"/>
       <text x="19" y="35" font-size="20" font-weight="bold" fill="#914814">Integrate</text>
-      <text x="19" y="63" font-size="16">Reject conflicting writes</text>
+      <text x="19" y="63" font-size="16">Check grants and coverage</text>
     </g>
     <g transform="translate(370 524)">
       <rect width="280" height="86" rx="13" fill="white" stroke="#c3cfdf"/>

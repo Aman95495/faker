@@ -80,6 +80,7 @@ Keep both workflow copies identical to their templates. Existing VS Code tasks c
 | --- | --- |
 | [__init__.py](../tests/__init__.py) | Test package discovery. |
 | [test_contracts.py](../tests/test_contracts.py) | Check stage agreements, reviewer criteria and routing templates. |
+| [test_execution.py](../tests/test_execution.py) | Bug and feature scenarios for individual, team and PR workflows using controlled temporary repositories. |
 | [test_review.py](../tests/test_review.py) | Mixed questions and changes, blocked checks and empty rounds. |
 | [test_feedback.py](../tests/test_feedback.py) | Pagination, reviewer filtering, edited feedback and duplicate prevention. |
 | [test_handoffs.py](../tests/test_handoffs.py) | Invalid responses, format correction and immediate safety stops. |

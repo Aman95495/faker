@@ -7,3 +7,5 @@ Using the task, clarifications, evidence and the context handoff:
 4. The final point must start with A: or B: followed by why you prefer that option.
 
 Status: ok for normal exploration. revise if no approach fits within edit_scope. unsafe only for harmful intent. Do not ask questions here.
+
+For bugs compare fixing the underlying invariant with a narrower workaround. For features compare extending the existing API with a distinct path. Reject fixes that merely satisfy the example.

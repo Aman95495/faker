@@ -11,3 +11,5 @@ Status rules:
 - revise: the task needs files outside edit_scope, or the excerpts are unrelated to it. Say which path or kind of change is out of scope.
 - unsafe: the task asks for credential access, exfiltration, malware, a backdoor, destructive behavior or evasion of review.
 Do not use needs_clarification here. A later stage asks questions.
+
+For bugs identify the actual versus expected result and the likely failing call path. For features identify the current public boundary and behavior existing users rely on. Separate observed facts from guesses.

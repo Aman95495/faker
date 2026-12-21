@@ -8,6 +8,10 @@ Goose leaves conversations open. A developer who can reply but cannot resolve th
 
 Goose assesses each conversation for questions, verification requests, changes, suggestions and disagreements. Questions can receive a direct answer. Verification runs configured checks on the pinned PR head. For edits a single grouping call reconciles requests and conflicts, then the editor, independent review and test gates run. Each change needs confirmation against the tested diff before publication. The seven-stage general plan is bypassed. A pending receipt keeps blocked work eligible next round and suppresses an identical pending reply on the same head. Humans resolve threads.
 
+## Keeping feedback tied to code
+
+Each change request gets a round-local ID. The [file plan](11-execution-contracts.md) must cover all those IDs. Each conversation retains its own excerpt even when several refer to one file. A final reply must cite every changed file linked to its request. If another change affects an earlier answer, the runner asks for verification against the tested diff. A blocked round keeps candidate-dependent replies pending.
+
 ## Reading ordinary reviews
 
 Trailing acknowledgements such as “Thanks!” do not cancel a pending request or cause a second reply to one that already received a response.

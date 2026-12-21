@@ -146,14 +146,24 @@ class FlowTests(unittest.TestCase):
     def test_pipeline_follows_a_custom_flow(self):
         flow = {"plan": [{"id": "context", "label": "Context"}, {"id": "plan-review", "label": "Review"}]}
         flow.update(files_from="context", edit_handoffs=["context"], pr_notes=["context"])
-        ask = Mock(side_effect=[dict(OK, points=["fact", "limit"]), dict(OK, status="revise")])
+        ask = Mock(
+            side_effect=[
+                dict(
+                    OK,
+                    points=["fact", "limit"],
+                    kind="maintenance",
+                    work=[dict(path="@1", action="Example", check="Check text")],
+                ),
+                dict(OK, status="revise"),
+            ]
+        )
         with (
             patch("goose.runner.pipeline.FLOW", flow),
             patch("goose.runner.pipeline.PLAN_STAGES", ("context", "plan-review")),
             patch("goose.runner.pipeline.context", return_value=({"README.rst": "text"}, [])),
             redirect_stdout(io.StringIO()),
         ):
-            outcome = pipeline(None, {"edit": [], "focused": [], "full": []}, "Task", ask, Mock())
+            outcome = pipeline(None, {"edit": ["README.rst"], "focused": [], "full": []}, "Task", ask, Mock())
         self.assertEqual(outcome, (None, "plan revise"))
         self.assertEqual([call.args[0] for call in ask.call_args_list], ["context", "plan-review"])
 

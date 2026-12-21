@@ -12,7 +12,10 @@ def accepted(stage, path):
         "plan-review": ["R1: input covered", "R2: defaults covered"],
         "change-review": ["R1: regression test added", "R2: existing tests retained"],
     }.get(stage, ["Observation", "Limits"])
-    return dict(status="ok", points=points, paths=[path])
+    result = dict(status="ok", points=points, paths=[path])
+    if stage == "surgical-changes":
+        result.update(kind="maintenance", work=[dict(path=path, action="Update behavior", check="Run existing checks")])
+    return result
 
 
 class ContractTests(unittest.TestCase):
@@ -31,6 +34,8 @@ class ContractTests(unittest.TestCase):
     def test_routing_template_tracks_current_options(self):
         contract = shape("swarm/manager", {}, ["plan"])
         self.assertIn('"target": "plan"', contract)
+        self.assertIn('"work"', contract)
+        self.assertNotIn('"work"', shape("swarm/manager", {}, ["architect"]))
         self.assertNotIn("researcher", contract)
         self.assertIn('"assignments"', shape("swarm/coordinate", {}))
         self.assertIn('"intents"', shape("review/triage", {}))

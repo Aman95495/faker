@@ -7,6 +7,7 @@ import tempfile
 
 from pathlib import Path
 
+from goose.runner import contracts
 from goose.runner.agents import MalformedObservations, make_agent
 from goose.runner.pipeline import Checks, candidate_diff, context, finish_handoff, handoff, implement, model_stage
 from goose.runner.progress import PLAN_STAGES, bounded, emit, log, safe_text, text_error
@@ -28,14 +29,17 @@ def review_round(tree, settings, info, guidance, ask, checks):
     evidence, _ = context(tree, task + " " + json.dumps(items), settings)
     for path, patch in info.get("diff", {}).items():
         evidence[path] = "PR diff excerpt before this review round:\n" + patch
+    excerpts = {}
     for item in items:
         if item.get("path") in tree.entries and item["path"] in info.get("diff", {}):
             text = tree.text(item["path"])
             if text:
                 lines = text.splitlines()
                 start = max(0, (item["line"] or 1) - 12)
-                evidence[item["path"]] = safe_text("\n".join(lines[start : start + 25]), 3500)
+                excerpt = safe_text("\n".join(lines[start : start + 25]), 1800)
+                excerpts[item["key"]] = f"Current file starting at line {start+1}:\n" + excerpt
     answers, changes, verify, outstanding = {}, [], [], []
+    answered_paths = {}
     base = dict(
         task=task,
         evidence=evidence,
@@ -66,7 +70,7 @@ def review_round(tree, settings, info, guidance, ask, checks):
         return dict(verdict, intents=intents)
 
     for item in items:
-        packet = dict(base, feedback=item)
+        packet = dict(base, feedback=item, current_excerpt=excerpts.get(item["key"], ""))
         decision = model_stage(PLAN_STAGES[0], "review/triage", packet, ask, classify)
         if decision["status"] == "unsafe":
             raise Refusal("Unsafe review request.")
@@ -83,10 +87,11 @@ def review_round(tree, settings, info, guidance, ask, checks):
         classification = dict(kind=item.get("kind"), root=item.get("root"), decision=decision["status"])
         emit(PLAN_STAGES[0], "active", "Feedback assessed", [("Triage", json.dumps(classification))])
         if decision["status"] == "revise":
-            changes.append(item)
+            changes.append(dict(item, request_id=f"C{len(changes)+1}", assessment=decision["points"]))
         elif "verify" in decision.get("intents", []):
             verify.append(item)
         else:
+            answered_paths[item["key"]] = decision["paths"]
             answers[item["key"]] = " ".join(decision["points"])
             if decision["status"] == "needs_clarification":
                 outstanding.append(item["key"])
@@ -111,8 +116,15 @@ def review_round(tree, settings, info, guidance, ask, checks):
     diff = ""
     results = {}
     if changes:
-        packet = dict(base, requests=changes)
-        plan = model_stage("edit", "review/group", packet, ask, lambda r: handoff(r, evidence))
+        ids = [item["request_id"] for item in changes]
+        packet = dict(
+            base,
+            requests=changes,
+            request_excerpts={item["request_id"]: excerpts[item["key"]] for item in changes if item["key"] in excerpts},
+        )
+        plan = model_stage(
+            "edit", "review/group", packet, ask, lambda r: contracts.planned(r, evidence, settings["edit"], tree, ids)
+        )
         if plan["status"] == "unsafe":
             raise Refusal("Unsafe review plan.")
         if plan["status"] != "ok":
@@ -123,7 +135,12 @@ def review_round(tree, settings, info, guidance, ask, checks):
             from goose.runner.swarm import Team
 
             team = Team(checks, settings)
-        candidate, outcome = implement(tree, settings, packet, ask, checks, {}, team, review_round=True)
+        state = {}
+        candidate, outcome = implement(tree, settings, packet, ask, checks, state, team, review_round=True)
+        if state.get("unsafe"):
+            raise Refusal("Unsafe review change.")
+        if state.get("question"):
+            return blocked(safe_text(state["question"], 900))
         if outcome != "passed":
             return blocked("I could not publish a verified change in this round. Outcome: " + safe_text(outcome, 200))
         result_manifest(candidate, tree, settings)
@@ -140,19 +157,32 @@ def review_round(tree, settings, info, guidance, ask, checks):
         if failures:
             outcome = "tests_failing"
             return blocked("Checks failed on the current PR head: " + ", ".join(failures))
+    # Only publish answers about a candidate if the entire batch can actually be committed.
+    if candidate:
+        for item in items:
+            if set(answered_paths.get(item["key"], [])) & candidate["files"].keys():
+                verify.append(item)
+    tested_answers = {}
     for item in changes + verify:
-        packet = dict(base, feedback=item, diff=diff, checks=results)
+        packet = dict(base, feedback=item, diff=diff, checks=results, current_excerpt=excerpts.get(item["key"], ""))
+        if item in changes:
+            packet["requested_work"] = [w for w in plan["work"] if item["request_id"] in w["requests"]]
+        if candidate:
+            packet["changed_paths"] = sorted(candidate["files"])
         stage = "review/answer" if item in changes else "review/verify"
         reply = model_stage(
             "publish", stage, packet, ask, lambda r: handoff(r, {*evidence, *(candidate or {}).get("files", {})})
         )
         if reply["status"] == "unsafe":
             raise Refusal("Unsafe review response.")
-        if reply["status"] != "ok" or not reply["paths"]:
-            for change in changes:
-                answers.pop(change["key"], None)
+        if (
+            reply["status"] != "ok"
+            or not reply["paths"]
+            or not {w["path"] for w in packet.get("requested_work", [])} <= set(reply["paths"])
+        ):
             return blocked("The available evidence did not confirm every request. No change published.")
-        answers[item["key"]] = " ".join(reply["points"]) + " Evidence: " + ", ".join(reply["paths"])
+        tested_answers[item["key"]] = " ".join(reply["points"]) + " Evidence: " + ", ".join(reply["paths"])
+    answers.update(tested_answers)
     return dict(review=info, answers=answers, candidate=candidate, tests_failing=False, outstanding=[])
 
 

@@ -15,3 +15,5 @@ Verdict:
 - unsafe: harmful intent or a scope violation that must not proceed.
 
 In paths, cite the files your findings concern.
+
+Check the proposed kind and work item by item. Reject a test-only answer to a behavior request and avoid requiring edits to unchanged dependencies. Require observable acceptance checks for the bug or feature and compatibility. Use the required R IDs on approval.

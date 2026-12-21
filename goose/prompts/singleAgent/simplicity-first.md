@@ -9,3 +9,5 @@ Apply these rules to the recommended approach and the stated interpretation:
 - Keep the change complete: the smallest version still satisfies every part of the task and its clarifications.
 
 Status: ok with the simplified approach. revise if the simplest complete solution still needs paths outside edit_scope.
+
+Select one implementation boundary. Explain how the smallest change spans all necessary callers without moving unrelated code.
