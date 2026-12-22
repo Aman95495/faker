@@ -62,3 +62,11 @@ The [Claude skill guidance](https://platform.claude.com/docs/en/agents-and-tools
 - Ground helper assumptions in source. Ask for a distinguishing test and an unaffected case. Explicitly explain how the editor can run configured checks. [Stripe's engineering write-up](https://stripe.dev/blog/minions-stripes-one-shot-end-to-end-coding-agents-part-2) illustrates combining deterministic validation with model work.
 - Use the same two tasks and baseline snapshots. Include baseline-clean static checks in the benchmark project. This compares the combined workflow, without attributing outcomes to individual changes.
 - Judge drafts on held-out behavior, compatibility and code inspection independently of project CI. A missing draft is a workflow failure with unknown held-out scores. Repeat only to investigate a specific failure or validate a successful result.
+
+## Single-agent evaluation round 8
+
+Round 7's feature met the independent Linux behavior probes after repair. Its bug candidate passed project checks but lost an inherited option and mishandled a boundary. Review endorsed the planner's compatibility assumption. This is evidence of a missed defect, not proof that prior context caused it.
+
+Test a narrower single-agent review packet. The reviewer sees the task, clarifications, repository evidence, changed files, diff and acceptance criteria. It sees work instructions only for omissions to judge smaller patches. The original plan still governs writes, validation and repairs. The reviewer should attempt to falsify the change with an input outside the examples. A generic suite pass is insufficient evidence for a behavioral claim.
+
+[Anthropic's harness experiments](https://www.anthropic.com/research/harness-design-long-running-apps) motivate separating evaluation from generation. [SWE-bench correctness research](https://arxiv.org/abs/2503.15223) motivates independent checks even when CI passes. The same model still performs both roles. This tests one design choice in this project, without claiming independent models or guaranteed bias removal.

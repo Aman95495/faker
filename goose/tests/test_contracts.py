@@ -19,6 +19,24 @@ def accepted(stage, path):
 
 
 class ContractTests(unittest.TestCase):
+    def test_independent_review_keeps_requirements_and_only_pending_work(self):
+        from goose.runner.pipeline import single_review_packet
+
+        goals = {"points": ["A - verify: example", "B - verify: control"]}
+        previous = {"goal-driven-execution": goals, "plan-review": {"points": ["already correct"]}}
+        work = [{"path": "a", "action": "chosen strategy"}, {"path": "b", "action": "cover compatibility"}]
+        packet = dict(
+            task="extend", clarifications=["keep defaults"], handoffs=previous, work=work, evidence={"a": "original"}
+        )
+        review = single_review_packet(packet, ["b"])
+        self.assertEqual(review["handoffs"], {"goal-driven-execution": goals})
+        self.assertEqual(review["work"], work[1:])
+        self.assertEqual(single_review_packet(packet, [])["work"], [])
+        for key in ("task", "evidence", "clarifications"):
+            self.assertEqual(review[key], packet[key])
+        self.assertEqual(len(packet["handoffs"]), 2)
+        self.assertEqual(len(packet["work"]), 2)
+
     def test_ranked_helpers_stay_inside_search_hits(self):
         from unittest.mock import Mock
 

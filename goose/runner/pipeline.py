@@ -734,6 +734,16 @@ def contrast_paths(files, missing, kind, settings, review_round):
     return tests
 
 
+def single_review_packet(packet, missing):
+    """Keep acceptance IDs, without priming the reviewer with an earlier verdict."""
+    requirements = "goal-driven-execution"
+    result = dict(
+        packet, handoffs={requirements: packet["handoffs"][requirements]} if requirements in packet["handoffs"] else {}
+    )
+    result["work"] = [item for item in packet["work"] if item["path"] in missing]
+    return result
+
+
 def implement(tree, settings, packet, ask, checks, state, team=None, review_round=False):
     """Shared safety and test gates after a strategy has accepted a plan."""
     handoffs, evidence, task = packet["handoffs"], packet["evidence"], packet["task"]
@@ -890,9 +900,8 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
             review_step,
             "swarm/reviewer" if team and not review_round else prefix + "change-review",
             dict(
-                packet,
+                dict(packet, handoffs={} if team else handoffs) if dedicated else single_review_packet(packet, missing),
                 diff=diff,
-                handoffs={} if team else handoffs,
                 changed_paths=sorted(files),
                 unchanged_plan_paths=missing,
             ),
