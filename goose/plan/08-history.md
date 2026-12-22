@@ -208,3 +208,4 @@ Added an optional private [Vertex provider](02-usage.md#vertex-ai-express-mode).
 - [Round 7](12-harness-review.md#single-agent-evaluation-round-7) simplifies six prompts and directs the editor to use repository checks. The benchmark adds type and lint checks independently of the portable runner.
 
 - [Round 8](12-harness-review.md#single-agent-evaluation-round-8) removes the earlier plan verdict from single-agent change review. Approval IDs, write limits and omission checks remain enforced.
+- [Round 9](12-harness-review.md#single-agent-evaluation-round-9) tests compatibility and reproduction guidance in the single-agent prompts.

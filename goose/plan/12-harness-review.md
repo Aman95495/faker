@@ -70,3 +70,9 @@ Round 7's feature met the independent Linux behavior probes after repair. Its bu
 Test a narrower single-agent review packet. The reviewer sees the task, clarifications, repository evidence, changed files, diff and acceptance criteria. It sees work instructions only for omissions to judge smaller patches. The original plan still governs writes, validation and repairs. The reviewer should attempt to falsify the change with an input outside the examples. A generic suite pass is insufficient evidence for a behavioral claim.
 
 [Anthropic's harness experiments](https://www.anthropic.com/research/harness-design-long-running-apps) motivate separating evaluation from generation. [SWE-bench correctness research](https://arxiv.org/abs/2503.15223) motivates independent checks even when CI passes. The same model still performs both roles. This tests one design choice in this project, without claiming independent models or guaranteed bias removal.
+
+## Single-agent evaluation round 9
+
+The previous trial fixed the primary bug cases but changed an existing option. The reviewer also asserted that a library method was missing despite lacking the library source. The feature passed independent Linux probes but the plan did not explicitly cover every requested output source.
+
+Following [Google's testing guidance](https://testing.googleblog.com/2013/08/testing-on-toilet-test-behavior-not.html?hl=no) and [Anthropic's guidance on degrees of freedom](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices), leave the technique open. Suggest delegation for unaffected cases or a before-and-after check when reimplementing behavior. Require observable coverage of named behaviors. Treat external dependencies absent from the evidence as unknown. For disputed review feedback, seek reproduction. Keep command, budgets, model and grading fixed.
