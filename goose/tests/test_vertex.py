@@ -90,6 +90,39 @@ class VertexTests(unittest.TestCase):
         log.assert_called_once_with("check", "Vertex finish MAX_TOKENS")
 
     @patch("goose.runner.vertex.http.client.HTTPSConnection")
+    def test_single_editor_effort_preserves_tools_and_limits(self, https):
+        import subprocess
+
+        upstream = https.return_value
+        reply = upstream.getresponse.return_value
+        reply.status = 200
+        original = {
+            "tools": [{"functionDeclarations": [{"name": "read_file"}]}],
+            "toolConfig": {"functionCallingConfig": {"mode": "AUTO"}},
+            "contents": [{"parts": [{"text": "Example"}]}],
+            "generationConfig": {"maxOutputTokens": 8192, "temperature": 0.3},
+        }
+
+        def invoke(*args, env, **kwargs):
+            reply.read1.side_effect = [b"data: {}\n", b""]
+            self.assertEqual(post(env, body=json.dumps(original).encode())[0], 200)
+            return subprocess.CompletedProcess([], 0, stdout=b"", stderr=b"")
+
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.dict(os.environ, RUNNER_TEMP=temp, GOOSE_PRIVATE="true", GOOSE_PRIVATE_VERTEX_API_KEY="example"),
+            patch("goose.runner.agents.subprocess.run", side_effect=invoke),
+        ):
+            agent = GooseAgent(Path(temp), SETTINGS)
+            for stage in ("edit", "repair", "review/edit", "review/repair", "swarm/implementer", "swarm/tester"):
+                with self.subTest(stage=stage), tempfile.TemporaryDirectory() as directory:
+                    agent.run(Path(directory), stage, {"task": "Example"}, workspace=["workspace"])
+                    sent = json.loads(upstream.request.call_args.args[2])
+                    if stage in ("edit", "repair"):
+                        self.assertEqual(sent["generationConfig"].pop("thinkingConfig"), {"thinkingLevel": "LOW"})
+                    self.assertEqual(sent, original)
+
+    @patch("goose.runner.vertex.http.client.HTTPSConnection")
     def test_workspace_limit_is_specific_to_last_response(self, https):
         import subprocess
 

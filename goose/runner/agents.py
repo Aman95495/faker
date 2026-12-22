@@ -349,6 +349,7 @@ class GooseAgent(Agent):
                 schema,
                 lambda usage: record(self.display, stage, self.settings, usage),
                 finishes=finishes,
+                single_editor=bool(workspace) and stage in ("edit", "repair"),
             )
         with session as statuses:
             result = subprocess.run(

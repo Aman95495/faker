@@ -2,6 +2,10 @@
 
 Use this record when the workflow, prompts, configuration, tests or dashboard change. The [project timeline](01-project.md) covers the original proof of concept.
 
+## December 22, 2026 · Single-agent reasoning effort
+
+The [workflow review](12-harness-review.md) records a controlled trial of low reasoning effort in Vertex Gemini 3.8 Flash single-agent editing and repair. Workspace tests check that only the requested stages change and tool access stays intact.
+
 ## December 21, 2026 · Editing response budget
 
 A separate feature trial reached the output token limit in all three editing sessions. The [local correction](12-harness-review.md) passed 109 tests and dashboard checks. Its effect on model behavior remains unmeasured.

@@ -39,3 +39,9 @@ Brainstorming now uses the shared one-to-four point limit and citation checks. N
 On the same runner revision, the feature trial passed planning. All three attempts then ended with Vertex MAX_TOKENS. In each last response about 3,930 tokens went to reasoning and 160–164 to the candidate. No write tool was called. The logs do not reveal what would have been generated with more room.
 
 The local adapter requests up to 8,192 output tokens for Gemini 3.8 Flash workspace calls only, within the [published model limit](https://docs.cloud.google.com/gemini/platform/models/gemini/3-8-flash). It keeps planning at 4,096. A malformed summary after a confirmed cutoff gives the next repair a safe reason. A later stop or absent finish code clears the earlier reason. No attempt or permission was added. Test this against both tasks before deciding whether the potential extra cost is justified.
+
+## Single-agent experiment
+
+With the 8,192-token budget, the feature trial still hit two output limits. The last attempt wrote source but missed tests and documentation. The bug trial produced a draft with a missed compatibility regression. Raising the cap alone did not establish reliability.
+
+Test LOW reasoning effort in the single-agent Vertex Gemini 3.8 Flash editor and repair sessions. Hold planning, prompts, allowed tools, task text, project snapshots, output limits and repair count constant. Compare first write, repeated reads, tests after writes, acceptance results, regressions, time and metered cost. Treat missing data as unknown. A lower bill without correct behavior does not count as success.

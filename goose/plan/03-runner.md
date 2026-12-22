@@ -25,7 +25,7 @@
 | [goal-driven-execution.md](../prompts/singleAgent/goal-driven-execution.md) | Translate expectations into checkable criteria. |
 | [plan-review.md](../prompts/singleAgent/plan-review.md) | Evaluate coverage, fit, safety and verification before editing. |
 
-For read-only Vertex calls, the adapter removes tools and requests JSON with the stage schema. Gemini 3.8 Flash uses low thinking and a combined 4,096-token output budget. Vertex Gemini 3.8 Flash workspace sessions retain tools and request up to 8,192 output tokens per response. This can increase cost. A truncated invalid session summary carries the final response's output limit into repair feedback. All modes still validate responses locally. The runner maps short citation IDs to packet paths, checks scope and rejects ambiguous duplicate JSON fields.
+For read-only Vertex calls, the adapter removes tools and requests JSON with the stage schema. Gemini 3.8 Flash uses low thinking and a combined 4,096-token output budget. Vertex Gemini 3.8 Flash workspace sessions retain tools and request up to 8,192 output tokens per response. Single-agent edit and repair calls on this model request low reasoning effort. Swarm and PR editor settings are unchanged. The larger response budget can increase cost. A truncated invalid session summary carries the final response's output limit into repair feedback. All modes still validate responses locally. The runner maps short citation IDs to packet paths, checks scope and rejects ambiguous duplicate JSON fields.
 
 An illustrative handoff for the locale task follows. A planning handoff contains one to four printable observations of up to 280 characters each and up to six distinct evidence paths.
 
