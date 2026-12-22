@@ -202,3 +202,7 @@ Added an optional private [Vertex provider](02-usage.md#vertex-ai-express-mode).
 - Added a prominent [usage bar](04-operations.md#read-the-usage-bar) for elapsed time, tokens, estimated cost, requests or sessions, retries, repairs and edits. The detail panel separates stage totals from individual agent steps.
 - Vertex accounting uses the last available usage record from each stream. Other harnesses use reported session totals when available. The viewer labels unknown or partial costs. No model requests are made to measure usage.
 - Verified all three layouts in headless Chrome, verified real Vertex usage while a private single-agent trial was running, and tested rate boundaries, partial reports, duplicate uploads and attempt resets. All 105 tests passed on Python 3.12 and 3.15 and in an independent installation. Swarm and PR usage displays used fixtures.
+
+## 22 December 2026 · Single-agent evaluation
+
+- [Round 7](12-harness-review.md#single-agent-evaluation-round-7) simplifies six prompts and directs the editor to use repository checks. The benchmark adds type and lint checks independently of the portable runner.

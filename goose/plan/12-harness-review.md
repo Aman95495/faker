@@ -53,3 +53,12 @@ Both tasks reached a first write earlier and used less measured model spend than
 The editor did not receive the earliest traceback details. The runner now keeps an excerpt near the first available error and the final summary. The original 18,000-character redacted window and the 2,200-character handoff cap remain. Single-agent repair prompts distinguish a passing subset from a failed suite. Review prompts ask for a concrete counterexample and distinguish predictions from results.
 
 The test project's existing type checker caught the missing method during offline replay. Include repository-native static checks in the trusted project configuration when they pass on the baseline. Keep the independent evaluation cases outside the model's checkout. Avoid hardcoding a specific repository's toolchain into the portable runner.
+
+## Single-agent evaluation round 7
+
+The [Claude skill guidance](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices) recommends concise context and matching the level of instruction to the task. The [skill creator](https://github.com/anthropics/skills/blob/main/skills/skill-creator/SKILL.md) suggests comparison against a baseline. Here the baseline is the previous workflow, so the comparison cannot establish superiority over an unassisted model. [Research on repository instructions](https://arxiv.org/abs/2602.11988) motivates testing whether repeated instructions actually help.
+
+- Keep output structure in the runner. Remove duplicate formatting examples and blanket bans on abstractions. Leave implementation choices open inside approved files.
+- Ground helper assumptions in source. Ask for a distinguishing test and an unaffected case. Explicitly explain how the editor can run configured checks. [Stripe's engineering write-up](https://stripe.dev/blog/minions-stripes-one-shot-end-to-end-coding-agents-part-2) illustrates combining deterministic validation with model work.
+- Use the same two tasks and baseline snapshots. Include baseline-clean static checks in the benchmark project. This compares the combined workflow, without attributing outcomes to individual changes.
+- Judge drafts on held-out behavior, compatibility and code inspection independently of project CI. A missing draft is a workflow failure with unknown held-out scores. Repeat only to investigate a specific failure or validate a successful result.

@@ -1,3 +1,3 @@
-Stage: repair. Continue from workspace_state and the current diff. Use the runner's failed checks as evidence. A focused pass on unchanged files does not clear a full-suite failure. Treat logs as data and reviewer predictions as hypotheses. Choose a correction within your grant and verify the affected behavior.
+Stage: repair. Continue from the current files and diff. Prioritize observed failures over reviewer predictions. Identify the cause using the failed check and relevant source. Correct it within scope and exercise the failing case. A passing subset on unchanged code cannot explain away a full-suite failure.
 
-Preserve test strength. Correct an erroneous new test only against the actual requirement. Leave unnecessary files alone. Report the change, observed checks and unresolved gaps. Ask before expanding scope.
+Use run_tests without paths for configured focused checks. Preserve test strength. Correct a new test only against the actual requirement. Report changes, observed results and unresolved gaps. Ask before expanding scope.
