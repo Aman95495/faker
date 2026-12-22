@@ -53,6 +53,8 @@ Setup can download dependencies against a clean read-only base. Checks use fresh
 
 ### Single-agent contracts
 
+Failed checks include up to 2,200 redacted characters per command. For long logs the runner selects an early available error with nearby context and the final summary from the last 18,000 characters. The first original error may have already scrolled out of this window.
+
 The runner holds a dictionary keyed by stage. Each planning call gets a snapshot of earlier accepted handoffs. The editor gets selected handoffs and [required work by file](11-execution-contracts.md). Read-only evidence stays separate. Missing edits normally go to repair. A [smaller bug or feature patch](12-harness-review.md) can qualify for independent review and comparative checks. The reviewer gets the diff and requirements. See [contracts.py](../runner/contracts.py) for the exact point order, counts and evidence rules. Goal points become R1 through R4. Plan and change approval require one ordered explanation per ID. This checks coverage structure. Correctness still requires independent tests and human review. Version 2 checkpoints reject older layouts and revalidate the planning prefix before fresh editing.
 
 During an edit or repair, a provider failure can leave salvageable work. Only fresh files can proceed after an outage. A repair reproducing a previously rejected file set consumes an attempt without another review. Human reviewers still decide whether to merge.

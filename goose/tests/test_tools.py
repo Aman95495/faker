@@ -14,12 +14,43 @@ from unittest.mock import Mock, patch
 
 from goose.runner import tools
 from goose.runner.agents import GooseAgent, make_agent
-from goose.runner.pipeline import PLAN_STAGES, pipeline
+from goose.runner.pipeline import PLAN_STAGES, failure_excerpt, pipeline
 from goose.runner.publish import GOOSE
 from goose.tests.test_contracts import accepted
 
 SOURCE = "def f(x):\n    return x\n"
 OK = {"status": "ok", "paths": ["faker/a.py"], "points": ["Fine."]}
+
+
+class FailureExcerptTests(unittest.TestCase):
+    def test_short_output_and_non_pytest_failures(self):
+        self.assertEqual(failure_excerpt("broken"), "broken")
+        text = "first cause\n" + "detail\n" * 800 + "last result"
+        result = failure_excerpt(text)
+        self.assertTrue(result.startswith("first cause"))
+        self.assertTrue(result.endswith("last result"))
+        self.assertLessEqual(len(result), 2200)
+
+    def test_early_failure_and_final_summary_survive_redaction(self):
+        secret = "ghp_" + "a" * 38
+        text = (
+            "." * 3500
+            + "\n>    example.render()\nE   AttributeError: missing method "
+            + secret
+            + "\n"
+            + "later traceback\n" * 400
+            + "FAILED tests/test_api.py::test_render\n4 failed"
+        )
+        result = failure_excerpt(text)
+        self.assertIn("example.render()", result)
+        self.assertIn("AttributeError: missing method", result)
+        self.assertIn("FAILED tests/test_api.py::test_render", result)
+        self.assertNotIn(secret, result)
+        self.assertLessEqual(len(result), 2200)
+
+    def test_near_end_error_does_not_duplicate(self):
+        result = failure_excerpt("x" * 5000 + "\nerror: last line")
+        self.assertEqual(result.count("error: last line"), 1)
 
 
 class WorkspaceToolTests(unittest.TestCase):

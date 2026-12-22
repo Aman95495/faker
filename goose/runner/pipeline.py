@@ -384,6 +384,26 @@ class AgentWorkspace:
         return files, saved.get("actions", [])
 
 
+FAILURE_CHARS = 2200
+
+
+def failure_excerpt(output):
+    """Keep the first available error and final summary within the checkpoint budget."""
+    text = safe_text(output, 18_000)
+    if len(text) <= FAILURE_CHARS:
+        return text
+
+    # Some runners print progress before the failure. Retain the preceding source line too.
+    error = re.search(r"(?im)^(?:E {2,}|(?:error|failure|failed)[: ]|[^\n]{1,180}: error:)", text)
+    marker = "\n[… output omitted …]\n"
+    first_size = 1000
+    last_size = FAILURE_CHARS - first_size - len(marker)
+    start = max(0, error.start() - 250) if error else 0
+    if start + first_size >= len(text) - last_size:
+        return text[-FAILURE_CHARS:]
+    return text[start : start + first_size] + marker + text[-last_size:]
+
+
 class Checks:
     def __init__(self, tree, settings, temp):
         self.tree = tree
@@ -470,7 +490,7 @@ class Checks:
                 status, tail = self.check(source, command, label)
                 results[label] = status
                 if status == "failed":
-                    diagnostics[label] = tail[-2200:]
+                    diagnostics[label] = failure_excerpt(tail)
         for path, value in files.items():
             target = source / path
             actual = target.read_bytes() if target.exists() else None
@@ -614,7 +634,7 @@ def restore(saved, evidence, edit, tree=None):
         and all(
             re.fullmatch(r"(?:focused|full) [1-8]", str(label))
             and isinstance(text, str)
-            and len(text) <= 2200
+            and len(text) <= FAILURE_CHARS
             and not SECRET.search(text)
             for label, text in failures.items()
         )

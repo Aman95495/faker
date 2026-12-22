@@ -45,3 +45,11 @@ The local adapter requests up to 8,192 output tokens for Gemini 3.8 Flash worksp
 With the 8,192-token budget, the feature trial still hit two output limits. The last attempt wrote source but missed tests and documentation. The bug trial produced a draft with a missed compatibility regression. Raising the cap alone did not establish reliability.
 
 Test LOW reasoning effort in the single-agent Vertex Gemini 3.8 Flash editor and repair sessions. Hold planning, prompts, allowed tools, task text, project snapshots, output limits and repair count constant. Compare first write, repeated reads, tests after writes, acceptance results, regressions, time and metered cost. Treat missing data as unknown. A lower bill without correct behavior does not count as success.
+
+## Evidence from the lower-effort trial
+
+Both tasks reached a first write earlier and used less measured model spend than the previous trial. The bug draft regressed on a withheld behavior and incorrectly called a missing method. The feature reached integration checks, failed four cases and remained unchanged through both repairs. Neither result supports moving to swarm or PR automation yet. The measurements are one pair, so the setting's independent effect remains uncertain.
+
+The editor did not receive the earliest traceback details. The runner now keeps an excerpt near the first available error and the final summary. The original 18,000-character redacted window and the 2,200-character handoff cap remain. Single-agent repair prompts distinguish a passing subset from a failed suite. Review prompts ask for a concrete counterexample and distinguish predictions from results.
+
+The test project's existing type checker caught the missing method during offline replay. Include repository-native static checks in the trusted project configuration when they pass on the baseline. Keep the independent evaluation cases outside the model's checkout. Avoid hardcoding a specific repository's toolchain into the portable runner.
