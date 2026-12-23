@@ -116,11 +116,18 @@ class VertexTests(unittest.TestCase):
             agent = GooseAgent(Path(temp), SETTINGS)
             agent.budget = {"calls": 60, "seconds": 3000}  # Synthetic responses omit billing data.
             for stage in (
-                "edit", "repair", "swarm/manager", "review/edit", "review/repair",
-                "swarm/implementer", "swarm/tester",
+                "edit",
+                "repair",
+                "swarm/manager",
+                "review/edit",
+                "review/repair",
+                "swarm/implementer",
+                "swarm/tester",
             ):
                 with self.subTest(stage=stage), tempfile.TemporaryDirectory() as directory:
-                    agent.run(Path(directory), stage, {"task": "Example", "available": ["self"]}, workspace=["workspace"])
+                    agent.run(
+                        Path(directory), stage, {"task": "Example", "available": ["self"]}, workspace=["workspace"]
+                    )
                     sent = json.loads(upstream.request.call_args.args[2])
                     if stage in ("edit", "repair", "swarm/manager", "review/edit", "review/repair"):
                         self.assertEqual(sent["generationConfig"].pop("thinkingConfig"), {"thinkingLevel": "LOW"})

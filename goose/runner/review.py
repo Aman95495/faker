@@ -93,7 +93,9 @@ def review_round(tree, settings, info, guidance, ask, checks):
                 "Set an explicit action. Use status revise for implement or partial and ok for non-edit actions."
             )
         if "suggestion" in intents and not assessment.strip():
-            raise MalformedObservations("A suggestion needs an assessment string comparing trade-offs, up to 500 characters.")
+            raise MalformedObservations(
+                "A suggestion needs an assessment string comparing trade-offs, up to 500 characters."
+            )
         if "verify" in intents and action in ("answer", "decline"):
             raise MalformedObservations(
                 "A verification request cannot be answered or declined without checks. "
