@@ -80,6 +80,8 @@ def publish_review(tree, payload, delivery=None):
         live = snapshot(repo, number)
         if delivery:
             delivery["observed_base"] = live["head"]
+        if live.get("target_sha") != info.get("target_sha"):
+            raise Refusal("Named PR target changed. Start a new review round.")
         if live.get("metadata_digest") != info.get("metadata_digest"):
             raise Refusal("PR metadata changed. Start a new review round.")
         if live.get("description") != info.get("description") or any(

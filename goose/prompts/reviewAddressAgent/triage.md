@@ -15,3 +15,4 @@ Read current_excerpt together with the PR diff. If a suggestion was already impl
 
 If a referenced policy or convention cannot be established from the current evidence, ask for the missing rule or example when it would change the decision. Do not invent a project policy to justify a refusal.
 Use change for a requested edit, including adding tests. Use verify when the reviewer asks to check behavior. For a combined request choose one action that covers both, with status revise for edits.
+Before declining a requested outcome, distinguish it from a particular solution. If the reviewer did not specify a mechanism, evaluate a feasible alternative against the reported example. Rejecting one assumed implementation does not disprove the problem.

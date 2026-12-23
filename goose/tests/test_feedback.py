@@ -104,9 +104,16 @@ class TargetTests(unittest.TestCase):
         head = {"ref": "feature", "repo": repo, "sha": "a" * 40}
         pr = {"head": head, "base": dict(head, ref="main"), "number": 3, "state": "open", "title": "Test"}
         branch = {"protected": False, "name": "feature", "commit": head}
-        api.side_effect = [repo, pr, branch, {"user": {"permissions": {"push": False}}}]
+        target = {"name": "main", "commit": {"sha": "b" * 40}}
+        api.side_effect = [repo, pr, branch, target, {"user": {"permissions": {"push": False}}}]
         collect.side_effect = lambda repo, number, allowed: [1] if allowed("sam") else []
-        self.assertEqual(snapshot("sam/repo", 3)["items"], [])
+        info = snapshot("sam/repo", 3)
+        self.assertEqual(info["items"], [])
+        self.assertEqual(info["target_sha"], "b" * 40)
+        self.assertEqual(info["base"], head["sha"])
+        api.side_effect = [repo, pr, branch, dict(target, name="other")]
+        with self.assertRaises(Refusal):
+            snapshot("sam/repo", 3)
         for bad in (
             dict(pr, state="closed"),
             dict(pr, head=dict(head, repo=None)),
@@ -157,6 +164,15 @@ class PublisherTests(unittest.TestCase):
         )
         self.comments.append(comment)
         return comment
+
+    @patch("goose.runner.update.api")
+    @patch("goose.runner.update.snapshot")
+    def test_named_target_moves_while_pr_metadata_is_stale(self, live, api):
+        self.info["target_sha"] = "b" * 40
+        live.return_value = dict(self.info, target_sha="c" * 40)
+        with self.assertRaisesRegex(Refusal, "target"):
+            self.run_review()
+        api.assert_not_called()
 
     @patch("goose.runner.update.api")
     @patch("goose.runner.update.snapshot")

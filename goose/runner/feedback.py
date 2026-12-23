@@ -217,6 +217,12 @@ def snapshot(repository, number):
     if branch["protected"] or branch["commit"]["sha"] != head["sha"] or branch["name"] != head["ref"]:
         raise Refusal("PR head is protected or changed during inspection.")
 
+    # PR metadata can lag behind the named target even in GraphQL.
+    target = api(f"{root}/branches/{quote(base['ref'], safe='')}")
+    target_sha = target["commit"]["sha"]
+    if target["name"] != base["ref"] or not re.fullmatch("[0-9a-f]{40}", target_sha):
+        raise Refusal("Could not verify the PR target branch.")
+
     @lru_cache(maxsize=128)
     def writer(login):
         rights = api(f"{root}/collaborators/{quote(login, safe='')}/permission")
@@ -231,6 +237,7 @@ def snapshot(repository, number):
         "head": head["sha"],
         "base": base["sha"],
         "target": base["ref"],
+        "target_sha": target_sha,
         "items": items,
         "title": safe_text(pr["title"], 200),
         "description": safe_text(pr.get("body") or "", 1500),
