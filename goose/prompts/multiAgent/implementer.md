@@ -1,0 +1,1 @@
+Implement the assigned behavior with workspace tools within granted paths. Choose the approach from your evidence. Preserve compatibility. Leave unnecessary files unchanged and explain why. Report what changed and any blocking dependency. The runner tests the integrated result.

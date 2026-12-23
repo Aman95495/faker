@@ -2,6 +2,30 @@
 
 Use this record when the workflow, prompts, configuration, tests or dashboard change. The [project timeline](01-project.md) covers the original proof of concept.
 
+## December 22, 2026 · Controller and verification changes
+
+[Delivery record](13-delivery.md) covers local implementation, operator grants, the preserved-test experiment and rollout restrictions. No remote deployment.
+
+## December 22, 2026 · Review and repair evidence
+
+A bug patch passed configured tests but failed an independent case. A separate feature patch failed the full suite. Both repairs left it unchanged. The [follow-up](12-harness-review.md) distinguishes reviewer predictions from observed checks and preserves more useful error context inside the existing payload limit.
+
+## December 22, 2026 · Single-agent reasoning effort
+
+The [workflow review](12-harness-review.md) records a controlled trial of low reasoning effort in Vertex Gemini 3.8 Flash single-agent editing and repair. Workspace tests check that only the requested stages change and tool access stays intact.
+
+## December 21, 2026 · Editing response budget
+
+A separate feature trial reached the output token limit in all three editing sessions. The [local correction](12-harness-review.md) passed 109 tests and dashboard checks. Its effect on model behavior remains unmeasured.
+
+## December 21, 2026 · Brainstorming validation
+
+A hosted trial stopped on brainstorming format twice. The local [validation change](12-harness-review.md) passed 108 tests on both supported trial interpreters and a portable checkout.
+
+## December 21, 2026 · Evidence for smaller patches
+
+The [workflow review](12-harness-review.md) records a startup regression after an unnecessary edit. Shorter prompts allow one sound recommendation and flexible investigation. New behavior tasks can leave an unnecessary implementation file unchanged under additional review and testing. PR request coverage stays strict. Local checks passed. The revised behavior has no hosted comparison yet.
+
 ## December 2026 · Documentation baseline
 
 - **Available** — [PR #11](https://github.com/Aman95495/faker/pull/11) merged at `6da9cec9`. It includes the reorganized runner, session tools, file input, checkpoint resume, provider adapters and metro dashboard. Both Goose checks passed. The Ubuntu Python 3.14 setup hit HTTP 403 from a package server and five sibling jobs were canceled.
@@ -127,3 +151,65 @@ Replaced the metro map with a chronological stage view, six-role swarm canvas an
 ## Give the mascots independent 3D movement
 
 The local WebGL renderer builds the Goose characters from parametric surfaces. Head, beak, eyes, wings and props move separately, with a smile on selection. No external 3D library, hosted assets or credentials are required. The viewer retains the lightweight image fallback and motion controls.
+
+## December 2026 · Workflow redesign
+
+- Preserved the pre-change baseline and separated the three prompt families. Added ordered planning contracts, acceptance IDs and checkpoint version 2.
+- Replaced general planning for PR comments with intent triage, grouped edits, evidence-based answers and pending receipts.
+- Replaced fixed swarm planning with manager-selected investigations. Removed peer workspace synchronization and interactive specialist test execution. Independent integration checks remain mandatory.
+- Added structured activity, readable prior handoffs and locally fetched publication previews. Checked recorded review events and synthetic single and swarm runs in Chrome at 1440 and 390 pixels.
+- Track the controlled trials in [the delivery checklist](10-delivery.md).
+
+### Response templates
+
+The short-ID bug run passed six planning stages but failed the final coverage contract. The manager trial also stopped on a missing or invalid target. Each built-in planning stage now supplies a concrete response template. Review templates enumerate exactly the required IDs. Manager choices always come from the allowed roles for that turn. The validator still checks each returned decision.
+
+### Exhausted attempts
+
+A hosted run returned a successful process status after the reviewer rejected all three candidates. The runner now exits unsuccessfully on exhaustion. Older events with that outcome show “No accepted change” in the updated dashboard. Explicit unsafe session responses stop before review.
+
+### Context after real-task evaluation
+
+A worker duplicated an existing helper while its manager lacked the relevant sibling module. The runner now ranks focused counterparts and their referenced siblings within existing approved search hits. No role gets broader permissions. See [trial measurements](10-delivery.md) for the evidence and environment correction.
+
+### Readable tool refusals
+
+The feature trial exposed indistinguishable replacement and permission errors. Added fixed safe reason labels for future activity events. Existing event history cannot recover missing reasons.
+
+### Repair consistency
+
+A repeated review of an unsuccessful feature candidate produced a different verdict. The runner now remembers rejected file sets for this run and compares actual content before spending a second review on one. Provider failure without fresh files propagates as a provider error. Tests cover both outcomes.
+
+## 21 December 2026 · Vertex Express
+
+Added an optional private [Vertex provider](02-usage.md#vertex-ai-express-mode). Tested the pinned Goose 1.62 CLI with a simulated stream. Live model access requires verification with the approved key. The private benchmark selects from two configured profiles through one Actions variable.
+
+## 21 December 2026 · Structured handoffs and workflow audit
+
+- Reproduced the context failure using the original Click evidence. Vertex stopped at the old output cap after 957 thinking tokens and 39 answer tokens. The corrected call returned 151 answer tokens and passed validation.
+- Added a read-only Vertex response schema, bounded finish metadata and JSON error positions. Editing retains workspace tools. Duplicate keys and malformed stop verdicts fail closed.
+- Resume checks the originating workflow and replans on a changed or unknown base. An acknowledgement no longer hides an earlier pending request. The viewer verifies the draft before linking it.
+- The launcher excludes local `goose/result/` reports from the clean-runner check. Keep private reports out of shared commits.
+- Excluded four automation packages in Faker’s `setup.py`. Rebuilt both distributions and verified every Faker package file against the pre-change builds. The manifest check alone passed even when Goose was present.
+- Declared the relay outputs, made workspace test permissions independent of the host and added checks for prompt and action contracts.
+- The hosted retry completed planning but changed only tests. Both repairs repeated the rejected files. The runner correctly prevented publication. Local follow-up shows the remaining test budget, directs repairs to apply a correction, and records safe Vertex finish codes for workspace sessions. Live effectiveness remains unverified.
+
+## 21 December 2026 · Executable plans across workflows
+
+- [Execution contracts and research](11-execution-contracts.md) explain the three routes. All 26 stage prompts were reviewed and updated. Citation numbers are converted to repository paths before handoffs.
+- Separated required changes from evidence. Missing files return to repair. The manager must cover pending work with scoped assignments. The dashboard presents file actions and checks. Editing or diff-review clarification triggers fresh planning on resume.
+- PR rounds retain separate excerpts, map every actionable conversation to work and recheck answers affected by another change. Candidate-dependent replies are held together until confirmed.
+- Local verification passed 100 tests on Python 3.12 and 3.15 and again in a separate installation. The dashboard suite, structural file checks and workflow lint passed. Eight scripted bug and feature scenarios used real Git snapshots and workspace writes. Live Gemini, container checks and publication were not rerun for this change.
+
+## 21 December 2026 · Usage across task views
+
+- Added a prominent [usage bar](04-operations.md#read-the-usage-bar) for elapsed time, tokens, estimated cost, requests or sessions, retries, repairs and edits. The detail panel separates stage totals from individual agent steps.
+- Vertex accounting uses the last available usage record from each stream. Other harnesses use reported session totals when available. The viewer labels unknown or partial costs. No model requests are made to measure usage.
+- Verified all three layouts in headless Chrome, verified real Vertex usage while a private single-agent trial was running, and tested rate boundaries, partial reports, duplicate uploads and attempt resets. All 105 tests passed on Python 3.12 and 3.15 and in an independent installation. Swarm and PR usage displays used fixtures.
+
+## 22 December 2026 · Single-agent evaluation
+
+- [Round 7](12-harness-review.md#single-agent-evaluation-round-7) simplifies six prompts and directs the editor to use repository checks. The benchmark adds type and lint checks independently of the portable runner.
+
+- [Round 8](12-harness-review.md#single-agent-evaluation-round-8) removes the earlier plan verdict from single-agent change review. Approval IDs, write limits and omission checks remain enforced.
+- [Round 9](12-harness-review.md#single-agent-evaluation-round-9) tests compatibility and reproduction guidance in the single-agent prompts.

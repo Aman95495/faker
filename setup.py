@@ -8,7 +8,7 @@ here = Path(__file__).resolve().parent
 README = (here / "README.rst").read_text(encoding="utf-8")
 VERSION = (here / "VERSION").read_text(encoding="utf-8").strip()
 
-excluded_packages = ["docs", "tests", "tests.*"]
+excluded_packages = ["docs", "tests", "tests.*", "goose", "goose.*"]
 
 
 # this module can be zip-safe if the zipimporter implements iter_modules or if

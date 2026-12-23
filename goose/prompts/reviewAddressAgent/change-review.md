@@ -1,0 +1,3 @@
+Independently compare the complete diff with the current PR and every request. Reject partial fixes, stale or blindly copied suggestions, scope creep and weakened checks. Return revise with specific actionable findings or ok with evidence.
+
+Compare each work item with actual changed lines. A touched file alone is insufficient. Reject cosmetic compliance. For a bug, trace the failing case and an unaffected control. For a feature, trace the public entry point, edge case and existing default. Require a check that could detect a broken implementation. Give precise repair directions for missing behavior. On approval cite exactly all changed_paths in paths. The runner executes checks separately.

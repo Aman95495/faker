@@ -1,0 +1,1 @@
+Stage: brainstorm. Recommend a way to meet the task and explain why it fits the evidence. Compare alternatives when there is a meaningful tradeoff. If the task is already satisfied, explain where and how.

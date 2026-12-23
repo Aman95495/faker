@@ -2,7 +2,13 @@
 
 Paths below are relative to [goose/](../). The numbered documents and illustrations in [plan/](README.md) form the project record. The runner does not load this guide as a prompt.
 
+## New controller coverage
+
+[Delivery tests](../tests/test_delivery.py) exercise role-specific tools, the manager's direct mode, repeated consultation, conditional inputs, timeout isolation, spending admission and Docker control checks. [Manager action prompt](../prompts/multiAgent/act.md) guides continued implementation and specialist requests. The [delivery report](13-delivery.md) records the current boundaries and local evidence.
+
 ## Entry points and configuration
+
+Local reports in `result/` may include private screenshots and repository links. Exclude them when sharing the runner.
 
 | File | Responsibility |
 | --- | --- |
@@ -17,18 +23,18 @@ Paths below are relative to [goose/](../). The numbered documents and illustrati
 
 | File | What to edit here |
 | --- | --- |
-| [context.md](../prompts/context.md) | Evidence reading and gap reporting |
-| [brainstorm.md](../prompts/brainstorm.md) | Alternatives and trade-offs |
-| [think-before-coding.md](../prompts/think-before-coding.md) | Assumptions and clarification rules |
-| [simplicity-first.md](../prompts/simplicity-first.md) | Reuse and minimal scope |
-| [surgical-changes.md](../prompts/surgical-changes.md) | Planned files and exclusions |
-| [goal-driven-execution.md](../prompts/goal-driven-execution.md) | Acceptance criteria and proof |
-| [plan-review.md](../prompts/plan-review.md) | Approval or revision of the plan |
-| [edit.md](../prompts/edit.md) | Editor behavior, regression tests and cleanup |
-| [change-review.md](../prompts/change-review.md) | Review severity, consequences and verdicts |
-| [review/triage.md](../prompts/review/triage.md) | Classify a request or answer a question before editing. |
-| [review/answer.md](../prompts/review/answer.md) | Verify each requested fix against the combined diff. |
-| [repair.md](../prompts/repair.md) | Reproduction, diagnosis and correction |
+| [context.md](../prompts/singleAgent/context.md) | Evidence reading and gap reporting |
+| [brainstorm.md](../prompts/singleAgent/brainstorm.md) | Alternatives and trade-offs |
+| [think-before-coding.md](../prompts/singleAgent/think-before-coding.md) | Assumptions and clarification rules |
+| [simplicity-first.md](../prompts/singleAgent/simplicity-first.md) | Reuse and minimal scope |
+| [surgical-changes.md](../prompts/singleAgent/surgical-changes.md) | Planned files and exclusions |
+| [goal-driven-execution.md](../prompts/singleAgent/goal-driven-execution.md) | Acceptance criteria and proof |
+| [plan-review.md](../prompts/singleAgent/plan-review.md) | Approval or revision of the plan |
+| [edit.md](../prompts/singleAgent/edit.md) | Editor behavior, regression tests and cleanup |
+| [change-review.md](../prompts/singleAgent/change-review.md) | Review severity, consequences and verdicts |
+| [review/triage.md](../prompts/reviewAddressAgent/triage.md) | Classify a request or answer a question before editing. |
+| [review/answer.md](../prompts/reviewAddressAgent/answer.md) | Verify each requested fix against the combined diff. |
+| [repair.md](../prompts/singleAgent/repair.md) | Reproduction, diagnosis and correction |
 
 ## runner/ · Code running in Actions
 
@@ -39,11 +45,14 @@ Paths below are relative to [goose/](../). The numbered documents and illustrati
 | [update.py](../runner/update.py) | Append tested changes with an expected head SHA and publish versioned replies. |
 | [feedback.py](../runner/feedback.py) | Read review threads, summaries and PR conversation with versioned reply receipts. |
 | [pipeline.py](../runner/pipeline.py) | Evidence selection, handoff validation, Docker checks, workspace lifecycle, attempts, checkpoints and candidate output. Start at `main()` then `pipeline()`. |
+| [contracts.py](../runner/contracts.py) | Define stage-specific examples, JSON response schemas and acceptance rules. |
 | [agents.py](../runner/agents.py) | Build requests, invoke Goose or Claude Code, attach editor tools, pace calls and classify responses. |
+| [usage.py](../runner/usage.py) | Validate usage counters, apply reviewed model prices and aggregate task, stage and role totals. |
+| [vertex.py](../runner/vertex.py) | Route a private Gemini stream to Vertex Express using a separate secret. |
 | [tools.py](../runner/tools.py) | Serve constrained editor and test operations over MCP standard input/output. |
 | [progress.py](../runner/progress.py) | Load the flow, validate task text, sanitize events and enforce retry budgets. |
 | [publish.py](../runner/publish.py) | Validate configuration, base tree, paths, candidate and history. Use GitHub APIs to create or verify a matching branch and draft. |
-| [action.yml](../runner/action.yml) | Declare the local Node action and phase input for both jobs. |
+| [action.yml](../runner/action.yml) | Declare the phase input and the candidate digest, publication and failed-test outputs. |
 | [relay.mjs](../runner/relay.mjs) | Start the appropriate Python module, strip artifact credentials from its environment and upload live event batches. |
 | [package.json](../runner/package.json) | Declare progress uploader dependencies. |
 | [package-lock.json](../runner/package-lock.json) | Pin the dependency tree for reproducible installation with npm ci. |
@@ -68,17 +77,21 @@ Paths below are relative to [goose/](../). The numbered documents and illustrati
 | [goose-tests.yml](../install/goose-tests.yml) | [.github/workflows/goose-tests.yml](../../.github/workflows/goose-tests.yml) checks Goose changes on pushes and pull requests. |
 | [vscode-tasks.json](../install/vscode-tasks.json) | [.vscode/tasks.json](../../.vscode/tasks.json) exposes the four optional launcher shortcuts. |
 
-Keep both workflow copies identical to their templates. Existing VS Code tasks can be merged manually. In Faker, [tox.ini](../../tox.ini) excludes development files from package manifest checks and [setup.cfg](../../setup.cfg) limits default pytest discovery to Faker’s tests. [Faker CI](../../.github/workflows/ci.yml) runs separately from Goose’s own tests.
+Keep both workflow copies identical to their templates. Existing VS Code tasks can be merged manually. In Faker, [setup.py](../../setup.py) excludes Goose from distributions, [tox.ini](../../tox.ini) excludes development files from package manifest checks and [setup.cfg](../../setup.cfg) limits default pytest discovery to Faker’s tests. [Faker CI](../../.github/workflows/ci.yml) runs separately from Goose’s own tests.
 
 ## tests/ · Where to add regression coverage
 
 | File | Coverage |
 | --- | --- |
 | [__init__.py](../tests/__init__.py) | Test package discovery. |
+| [test_contracts.py](../tests/test_contracts.py) | Check stage agreements, reviewer criteria and routing templates. |
+| [test_execution.py](../tests/test_execution.py) | Bug and feature scenarios for individual, team and PR workflows using controlled temporary repositories. |
 | [test_review.py](../tests/test_review.py) | Mixed questions and changes, blocked checks and empty rounds. |
 | [test_feedback.py](../tests/test_feedback.py) | Pagination, reviewer filtering, edited feedback and duplicate prevention. |
 | [test_handoffs.py](../tests/test_handoffs.py) | Invalid responses, format correction and immediate safety stops. |
 | [test_harness.py](../tests/test_harness.py) | CLI adapters, prompt escaping, error handling and custom flows. |
+| [test_usage.py](../tests/test_usage.py) | Check streamed usage, cached input, reasoning, unknown rates, CLI metadata and partial totals. |
+| [test_vertex.py](../tests/test_vertex.py) | Check key isolation, request routing, streaming and model rejection with a mock upstream. |
 | [test_progress.py](../tests/test_progress.py) | Backoff, live batches, early job failure and publication retry. |
 | [test_resume.py](../tests/test_resume.py) | Restored handoffs, clarifications, checkpoint validation and prompt limits. |
 | [test_tools.py](../tests/test_tools.py) | Workspace access, test budgets, MCP and editing session outcomes. |
@@ -101,12 +114,16 @@ cmp goose/install/goose-tests.yml .github/workflows/goose-tests.yml
 
 ### Swarm phase 1 · File ownership
 
-[swarm.yml](../swarm.yml) maps planning stages to roles and defines test ownership. [swarm.py](../runner/swarm.py) coordinates isolated workspaces. [test_swarm.py](../tests/test_swarm.py) verifies integration and tool boundaries.
+[swarm.yml](../swarm.yml) limits specialist selection and consultation count and defines test ownership. [swarm.py](../runner/swarm.py) coordinates isolated workspaces. [test_swarm.py](../tests/test_swarm.py) verifies integration and tool boundaries.
 
 ### Swarm phase 2 · Coordination
 
-[coordinate.md](../prompts/swarm/coordinate.md) assigns owners. [tester.md](../prompts/swarm/tester.md) guides regression work. [implementer.md](../prompts/swarm/implementer.md) guides production edits.
+[coordinate.md](../prompts/multiAgent/coordinate.md) assigns owners. [tester.md](../prompts/multiAgent/tester.md) guides regression work. [implementer.md](../prompts/multiAgent/implementer.md) guides production edits.
 
 ### Swarm phase 3 · Dispatch
 
 [test_launcher.py](../tests/test_launcher.py) exercises the real launcher using temporary Git and GitHub stand-ins.
+
+Review prompts in `reviewAddressAgent/` include group (reconcile feedback), edit and repair (target the review), change-review (independent diff gate) and verify (answer from actual checks). The shared implementation loop runs only after triage.
+
+The multiAgent manager prompt picks a researcher, architect or test investigator (investigate). The gate prompt checks the proposal. The reviewer prompt checks the integrated diff. [contracts.py](../runner/contracts.py) selects prompt folders and validates the single-agent planning structure.

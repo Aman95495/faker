@@ -14,6 +14,13 @@ INSTALL = (
     ("goose/install/goose-tests.yml", ".github/workflows/goose-tests.yml", True),
     ("goose/install/vscode-tasks.json", ".vscode/tasks.json", False),
 )
+for source, target, required in INSTALL:
+    source, target = Path(source), Path(target)
+    if any(path.is_symlink() for path in (source, target, *source.parents, *target.parents)):
+        raise SystemExit(f"Refusing symlink near {target}")
+    contents = source.read_bytes()
+    if required and target.exists() and (not target.is_file() or target.read_bytes() != contents):
+        raise SystemExit(f"{target} differs from {source}. Review and replace explicitly before installing.")
 failed = False
 for source, target, required in INSTALL:
     source, target = Path(source), Path(target)

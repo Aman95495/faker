@@ -11,7 +11,7 @@ gh auth status --hostname github.com
 python3 -B -m goose.runner.pipeline config
 ```
 
-Confirm that origin is your intended repository. In private repositories, run the launcher from the default branch. The current branch must be pushed at its local commit, with clean runner and workflow files. The launcher uses that branch’s **runner**. The code it edits comes from the **default branch** at checkout time. For example, a new runner on a feature branch can test itself against Faker’s master even before the runner changes merge. Local uncommitted product edits are absent from that hosted checkout.
+Confirm that origin is your intended repository. Run the launcher from the pushed default branch in every repository. The current branch must be pushed at its local commit, with clean runner and workflow files. The launcher uses that branch’s **runner**. The code it edits comes from the **default branch** at checkout time. For example, a new runner on a feature branch can test itself against Faker’s master even before the runner changes merge. Local uncommitted product edits are absent from that hosted checkout.
 
 ## Install in a different project
 
@@ -24,7 +24,9 @@ Confirm that origin is your intended repository. In private repositories, run th
 | Setting | What to choose |
 | --- | --- |
 | `agent` | Harness, provider, model, provider key variable and pacing. Faker uses Goose, Google, Gemini 3.1 Flash-Lite and 40 seconds. Check your project’s quota before dispatch. |
+| Read scope and controls | Configure authorized paths and checks against preserved tests. See [delivery](13-delivery.md). |
 | `context` and `search` | Approved project guides and patterns for relevant sources and tests. Include local contributor instructions here. |
+| `private_agents` | Optional list of additional private profiles matching the agent schema. The approved identity selects one profile. |
 | `edit` | Narrow patterns for files the agent can modify. Protected files remain blocked. |
 | `image` and `setup` | Trusted Linux environment and dependency installation arguments. Setup has network access. |
 | `targeted` | Optional command prefix accepting test paths or selectors. |
@@ -37,7 +39,31 @@ Private execution is disabled by default. Install reviewed code on the default b
 - `GOOSE_PRIVATE_ENABLED` to `true` after organization approval.
 - `GOOSE_PRIVATE_AGENT` to the exact slash-separated `harness/provider/model/key_env` from your approved project configuration.
 
-Set a separate Actions secret `GOOSE_PRIVATE_MODEL_API_KEY`. A missing private key fails closed. The public model keys are excluded. The approved provider will receive selected code, tasks, comments and tool results. Repository readers can see run artifacts and logs. Confirm provider data handling and the organization’s Actions allowance before enabling. Restrict workflow edits and secret access to trusted maintainers. For both repository types, review instructions require push access, including access inherited through teams.
+Set a separate Actions secret `GOOSE_PRIVATE_MODEL_API_KEY` for ordinary providers. Vertex Express uses its own secret below. A missing private key fails closed. The public model keys are excluded. The approved provider will receive selected code, tasks, comments and tool results. Repository readers can see run artifacts and logs. Confirm provider data handling and the organization’s Actions allowance before enabling. Restrict workflow edits and secret access to trusted maintainers. For both repository types, review instructions require push access, including access inherited through teams.
+
+### Vertex AI Express Mode
+
+Use a [Vertex Express API key](https://docs.cloud.google.com/gemini/platform/models/start/express-mode) approved for this repository. The standard project and region endpoint with Google Cloud IAM credentials is a separate integration.
+
+1. Open **Settings → Secrets and variables → Actions → New repository secret**. Save the key as `GOOSE_PRIVATE_VERTEX_API_KEY`. Keep the original provider secret for switching back.
+2. Keep the existing `agent` block and add the object below to the optional `private_agents` array in `goose/project.yml`. Install the matching workflow from `goose/install/goose.yml` and review both changes on the private default branch.
+3. Set the repository variable `GOOSE_PRIVATE_AGENT` to `goose/vertex-express/gemini-3.8-flash/GOOGLE_API_KEY`. Retain the private opt-in. Only use models available to your key. Confirm pricing before submitting a task.
+
+```json
+{"harness":"goose","provider":"vertex-express","model":"gemini-3.8-flash","key_env":"GOOGLE_API_KEY","pace_seconds":40}
+```
+
+The launcher command stays the same. Goose receives a temporary loopback token. The adapter adds the actual key only when sending a streaming request to Google's fixed Vertex endpoint. A missing key or unsupported model stops the run. There is no fallback to the other key. To switch providers on the private benchmark, change only the Actions variable `GOOSE_PRIVATE_AGENT` between runs. All task modes use the selected profile. Use one of these commands from the target repository checkout with an authenticated GitHub CLI.
+
+```bash
+# Use the existing Gemini Flash-Lite key
+gh variable set GOOSE_PRIVATE_AGENT --body goose/google/gemini-3.1-flash-lite/GOOGLE_API_KEY
+
+# Use the Vertex key
+gh variable set GOOSE_PRIVATE_AGENT --body goose/vertex-express/gemini-3.8-flash/GOOGLE_API_KEY
+```
+
+Check the selection with `gh variable get GOOSE_PRIVATE_AGENT`. Each change applies to future runs for everyone using that repository.
 
 ## Submit one request
 

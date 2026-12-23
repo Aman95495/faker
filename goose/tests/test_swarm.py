@@ -40,6 +40,28 @@ class OwnershipTests(unittest.TestCase):
             self.assertEqual(ask.call_count, 2)
         self.checks.workspace.assert_not_called()
 
+    def test_manager_must_cover_all_pending_work_before_either_writer_starts(self):
+        from goose.runner.agents import MalformedObservations
+
+        paths = ["tests/a.py", "faker/app.py"]
+        packet = dict(
+            task="Fix",
+            evidence=dict.fromkeys(paths, "x"),
+            handoffs={},
+            work=[dict(path=p) for p in paths],
+            pending=paths,
+        )
+        reply = dict(
+            status="ok",
+            target="tester",
+            paths=["@1"],
+            points=["Assign tests"],
+            assignments={"tester": dict(objective="Check this", read=["@1"], write=["@1"])},
+        )
+        with self.assertRaisesRegex(MalformedObservations, "pending"):
+            self.team.execute("edit", packet, Mock(return_value=reply), 1)
+        self.checks.workspace.assert_not_called()
+
     def test_tools_reject_cross_role_writes(self):
         for role, blocked in (("tester", "faker/code.py"), ("implementer", "tests/test_example.py")):
             space = Workspace(dict(root=self.root, state=self.root / "state", owner=role, stage="edit", image="image"))
@@ -62,17 +84,27 @@ class OwnershipTests(unittest.TestCase):
         with self.assertRaisesRegex(Refusal, "six"):
             self.team.integrated()
 
-    def test_peer_files_are_visible_and_removable(self):
-        tester, dev = Mock(), Mock(root=self.root, peer_paths=set())
-        dev.collect.return_value = ({}, [])
-        self.team.workspaces.update(tester=tester, implementer=dev)
-        tester.collect.return_value = ({"tests/check.py": "assert True"}, [])
-        self.team.sync("implementer")
-        path = self.root / "tests/check.py"
-        self.assertEqual(path.read_text(), "assert True")
-        tester.collect.return_value = ({}, [])
-        self.team.sync("implementer")
-        self.assertFalse(path.exists())
+    def test_worker_cannot_discover_or_execute_unassigned_files(self):
+        (self.root / "other.py").write_text("hidden")
+        space = Workspace(
+            dict(
+                root=self.root,
+                state=self.root / "state",
+                owner="tester",
+                stage="edit",
+                image="image",
+                read=["doc"],
+                write=["tests/test_a.py"],
+            )
+        )
+        self.assertEqual(list(space.files()), [])
+        for op, args in (
+            ("run_tests", {}),
+            ("read_file", {"path": "other.py"}),
+            ("create_file", {"path": "tests/test_b.py", "text": "x"}),
+        ):
+            with self.assertRaises(ToolError):
+                space.call(op, args)
 
     def test_two_workers_then_single_owner_repair(self):
         from goose.runner.pipeline import PLAN_STAGES, pipeline
@@ -86,6 +118,8 @@ class OwnershipTests(unittest.TestCase):
             space.collect.side_effect = lambda role=role: (files[role], [])
             space.summary.return_value = {}
             spaces[role] = space
+        self.checks.operator.return_value.opened.return_value = []
+        self.checks.operator.return_value.collect.return_value = ({}, [])
         self.checks.workspace.side_effect = [spaces["tester"], spaces["implementer"]]
         self.checks.side_effect = [({"full 1": "failed"}, {"full 1": "assertion"}), ({"full 1": "passed"}, {})]
         settings = dict(self.team.settings, focused=[], full=[["test"]])
@@ -93,23 +127,44 @@ class OwnershipTests(unittest.TestCase):
 
         def ask(stage, packet, workspace=None):
             calls.append(stage)
+            ok = dict(status="ok", points=["Assess behavior"], paths=["faker/code.py"])
+            if stage == "swarm/manager":
+                if not packet["memory"]:
+                    return dict(ok, target="architect")
+                return dict(
+                    ok,
+                    target="plan",
+                    kind="bug",
+                    work=[dict(path=p, action="Fix", check="Test") for f in files.values() for p in f],
+                )
+            if stage == "swarm/reviewer":
+                return dict(ok, paths=["tests/check.py", "faker/code.py"])
             if stage == "swarm/coordinate":
-                target = "both" if packet["round"] == 1 else "implementer"
-                return dict(status="ok", target=target, points=["Fix the issue"], paths=[])
-            if stage == "swarm/tester":
-                self.assertIn("Tests only.", packet["task"])
-            if stage == "swarm/implementer":
-                self.assertIn("Leave tests to the tester.", packet["task"])
-                self.assertTrue((spaces["implementer"].root / "tests/check.py").exists())
-                if packet["round"] == 2:
-                    self.assertIn("full 1", packet["failed_checks"])
-                    files["implementer"]["faker/code.py"] = "x = 2"
+                roles = ["tester", "implementer"] if packet["round"] == 1 else ["implementer"]
+                return dict(
+                    ok,
+                    target="both" if len(roles) == 2 else roles[0],
+                    assignments={
+                        r: dict(objective="Fix the issue", read=["faker/code.py"], write=list(files[r])) for r in roles
+                    },
+                )
+            if stage in ("swarm/implementer", "swarm/tester", "swarm/architect"):
+                self.assertEqual(packet["handoffs"], {})
+                if stage in ("swarm/tester", "swarm/implementer"):
+                    self.assertEqual([i["path"] for i in packet["work"]], list(files[packet["role"]]))
+                for key in ("messages", "memory", "diff", "failed_checks", "review"):
+                    self.assertNotIn(key, packet)
+                if stage == "swarm/implementer":
+                    self.assertFalse((spaces["implementer"].root / "tests/check.py").exists())
+                    if packet["round"] == 2:
+                        files["implementer"]["faker/code.py"] = "x = 2"
             return dict(status="ok", points=["Worked"], paths=[])
 
         with patch("goose.runner.pipeline.context", return_value=({"faker/code.py": "x"}, [])):
             result, outcome = pipeline(self.tree, settings, "Test and fix", ask, self.checks, state={"mode": "swarm"})
         self.assertEqual(outcome, "passed")
-        self.assertEqual(calls[: len(PLAN_STAGES)], list(PLAN_STAGES))
+        self.assertEqual(calls[:4], ["swarm/manager", "swarm/architect", "swarm/manager", "swarm/gate"])
+        self.assertFalse(set(calls).intersection(PLAN_STAGES))
         self.assertEqual(calls.count("swarm/tester"), 1)
         self.assertEqual(calls.count("swarm/implementer"), 2)
         self.assertEqual(result["files"]["faker/code.py"], "x = 2")

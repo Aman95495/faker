@@ -86,6 +86,8 @@ def pending(thread, authorized, delivered=()):
     if thread["isResolved"]:
         return None
     history = []
+    prior = []
+    pending_replies = {}
     delivered = set(delivered)
     for comment in thread["comments"]:
         author = comment.get("author") or {}
@@ -95,10 +97,14 @@ def pending(thread, authorized, delivered=()):
             marker = re.search(r"<!-- goose-review:([a-f0-9]{64}) -->$", comment["body"])
             if marker:
                 delivered.add(marker[1])
+                prior.append(safe_text(comment["body"].split("<!--")[0], 800))
+            waiting = re.search(r"<!-- goose-pending:([a-f0-9]{64}):([a-f0-9]{64}) -->$", comment["body"])
+            if waiting:
+                pending_replies[waiting[1]] = waiting[2]
         elif author.get("__typename") == "User" and authorized(author["login"]):
             history.append(comment)
-    if history and ACK.fullmatch(history[-1]["body"]):
-        return None
+    while history and ACK.fullmatch(history[-1]["body"]):
+        history.pop()
     if not history:
         return None
     key = fingerprint([thread["id"], history])
@@ -112,10 +118,12 @@ def pending(thread, authorized, delivered=()):
         messages.append({"author": item["author"]["login"], "body": body})
     return {
         "key": key,
+        "last_pending": pending_replies.get(key),
         "root": thread["comments"][0]["databaseId"],
         "path": thread["path"],
         "line": thread["line"],
         "outdated": thread["isOutdated"],
+        "prior_replies": prior[-2:],
         "messages": messages,
     }
 
@@ -134,6 +142,8 @@ def discussions(repository, number, authorized):
     """General comments and review summaries receive linked top-level replies."""
     root = f"repos/{repository}"
     comments = list(rest_pages(f"{root}/issues/{number}/comments"))
+    pending_replies = {}
+    prior = []
     delivered = set()
     for comment in comments:
         author = comment.get("user") or {}
@@ -141,6 +151,10 @@ def discussions(repository, number, authorized):
             marker = re.search(r"<!-- goose-review:([a-f0-9]{64}) -->$", comment["body"])
             if marker:
                 delivered.add(marker[1])
+                prior.append(safe_text(comment["body"].split("<!--")[0], 800))
+            waiting = re.search(r"<!-- goose-pending:([a-f0-9]{64}):([a-f0-9]{64}) -->$", comment["body"])
+            if waiting:
+                pending_replies[waiting[1]] = waiting[2]
     for kind, items in (
         ("issuecomment", comments),
         ("pullrequestreview", rest_pages(f"{root}/pulls/{number}/reviews")),
@@ -164,6 +178,8 @@ def discussions(repository, number, authorized):
                 "kind": kind,
                 "root": item["id"],
                 "key": key,
+                "last_pending": pending_replies.get(key),
+                "prior_replies": [r for r in prior if f"#{kind}-{item['id']}]" in r][-2:],
                 "messages": [{"author": author["login"], "body": body}],
             }
 
@@ -201,6 +217,12 @@ def snapshot(repository, number):
     if branch["protected"] or branch["commit"]["sha"] != head["sha"] or branch["name"] != head["ref"]:
         raise Refusal("PR head is protected or changed during inspection.")
 
+    # PR metadata can lag behind the named target even in GraphQL.
+    target = api(f"{root}/branches/{quote(base['ref'], safe='')}")
+    target_sha = target["commit"]["sha"]
+    if target["name"] != base["ref"] or not re.fullmatch("[0-9a-f]{40}", target_sha):
+        raise Refusal("Could not verify the PR target branch.")
+
     @lru_cache(maxsize=128)
     def writer(login):
         rights = api(f"{root}/collaborators/{quote(login, safe='')}/permission")
@@ -215,8 +237,11 @@ def snapshot(repository, number):
         "head": head["sha"],
         "base": base["sha"],
         "target": base["ref"],
+        "target_sha": target_sha,
         "items": items,
         "title": safe_text(pr["title"], 200),
+        "description": safe_text(pr.get("body") or "", 1500),
+        "metadata_digest": fingerprint([pr["title"], pr.get("body") or ""]),
     }
 
 
@@ -234,7 +259,12 @@ def prepare():
         changed = {}
         for file in files:
             name = file["filename"]
-            if allowed_path(name) and matches(name, settings["edit"]) and file.get("patch"):
+            if (
+                allowed_path(name)
+                and matches(name, settings["edit"])
+                and file.get("patch")
+                and (not settings.get("read") or matches(name, settings["read"]))
+            ):
                 changed[name] = safe_text(file["patch"], 1500)
             if len(changed) == 6:
                 break

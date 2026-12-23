@@ -4,6 +4,13 @@ inputs:
   phase:
     description: work or publish
     required: true
+outputs:
+  candidate_sha256:
+    description: SHA-256 digest of the candidate or review artifact
+  publish:
+    description: Whether a validated artifact is ready for the publisher
+  tests_failing:
+    description: Whether the run must report failing checks after publication
 runs:
   using: node24
   main: relay.mjs

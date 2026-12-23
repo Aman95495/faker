@@ -78,12 +78,34 @@ class DashboardTests(unittest.TestCase):
         html = dashboard.page().decode()
         block = html.split('<script type="application/json" id="manifest">', 1)[1].split("</script>", 1)[0]
         data = json.loads(block)
-        self.assertEqual([stage["id"] for stage in data["stages"]], [stage for stage, _ in dashboard.STAGES])
+        ids = [stage["id"] for stage in data["stages"]]
+        self.assertCountEqual(ids, [stage for stage, _ in dashboard.STAGES])
+        if dashboard.FLOW.get("execution", {}).get("order", ["review"])[0] == "verify":
+            self.assertLess(ids.index("verification"), ids.index("change-review"))
         self.assertTrue(
             all(stage["about"] and stage["kind"] in ("model", "agent", "runner") for stage in data["stages"])
         )
         with patch("goose.dashboard.server.manifest", return_value=[{"id": "x", "about": "</script><b>"}]):
             self.assertNotIn("</script><b>", dashboard.page().decode())
+
+    def test_dashboard_verifies_draft_before_showing_link(self):
+        viewer = dashboard.Watcher("sample/repo", "42", "test")
+        sha = "a" * 40
+        draft = dict(
+            number=2,
+            state="open",
+            draft=True,
+            head=dict(sha=sha, ref="goose/run-42", repo={"full_name": "sample/repo"}),
+        )
+        record = dict(sha=sha, commit={"message": "unrelated"}, files=[])
+        with patch(
+            "goose.dashboard.server.gh", side_effect=lambda url: json.dumps([draft] if "/pulls?" in url else record)
+        ):
+            viewer.final_draft()
+            self.assertIsNone(viewer.state["draft"])
+            record["commit"]["message"] = "Goose maintenance task (run 42)"
+            viewer.final_draft()
+            self.assertEqual(viewer.state["draft"], "https://github.com/sample/repo/pull/2")
 
     def test_early_failed_run_bypasses_spinner(self):
         viewer = dashboard.Watcher("sample/repo", "42", "A public task")
@@ -123,6 +145,7 @@ class PublisherTests(unittest.TestCase):
         refs, prs = [], []
         posts = []
         wrong_verdict = False
+        lost = False
 
         def github(endpoint, method="GET", data=None):
             if endpoint.endswith("/sample/repo"):
@@ -155,6 +178,8 @@ class PublisherTests(unittest.TestCase):
                 return {}
             if endpoint.endswith("/pulls") and method == "POST":
                 posts.append(data)
+                if lost:
+                    raise TransientError("unknown write")
                 prs.append(
                     {
                         "head": {"repo": repo, "ref": branch, "sha": expected},
@@ -186,6 +211,13 @@ class PublisherTests(unittest.TestCase):
             with self.assertRaisesRegex(publish.Refusal, "does not match"):
                 publish.publish(tree, data, [])
             self.assertEqual(len(posts), 1)
+            prs.clear()
+            lost = True
+            delivery = dict(effects={k: dict(state="unattempted") for k in ("commit", "branch", "draft")})
+            with self.assertRaisesRegex(publish.Refusal, "delivery unknown"):
+                bounded("publish", lambda _: publish.publish(tree, data, [], delivery))
+            self.assertEqual(len(posts), 2)
+            self.assertEqual([e["state"] for e in delivery["effects"].values()], ["confirmed", "confirmed", "unknown"])
 
 
 if __name__ == "__main__":

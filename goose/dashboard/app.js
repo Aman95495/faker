@@ -57,22 +57,35 @@ const Goose = (() => {
     const own = new Map(manifest.stages.map((stage) => [stage.id, []]));
     for (const event of events) own.get(event.stage)?.push(event);
     const terminal = data.status === "completed";
-    const stages = manifest.stages.map((stage, index) => {
-      const list = own.get(stage.id);
-      let state = list.at(-1)?.status || "upcoming";
-      if (!list.length && terminal)
-        state = !events.length && index === 0 && data.conclusion !== "success" ? "failed" : "skipped";
-      if (terminal && (state === "active" || state === "retrying")) state = "stopped";
-      return {
-        ...stage,
-        short: shortLabel(stage),
-        events: list,
-        state,
-        reached: list.length > 0,
-        start: list[0]?.time,
-        end: list.at(-1)?.time,
-      };
-    });
+    const compact =
+      (data.review || data.mode === "swarm") && !manifest.plan.slice(1).some((id) => own.get(id)?.length);
+    const planned = compact ? manifest.plan.slice(0, 1) : manifest.plan;
+    const stages = manifest.stages
+      .filter((s) => !manifest.plan.includes(s.id) || planned.includes(s.id))
+      .map((stage, index) => {
+        if (compact && index === 0)
+          stage = {
+            ...stage,
+            label: data.review ? "Review triage" : "Manager & specialists",
+            about: data.review
+              ? "Assess requests on the current PR head."
+              : "Inspect the repository, work directly or ask specialists for evidence.",
+          };
+        const list = own.get(stage.id);
+        let state = list.at(-1)?.status || "upcoming";
+        if (!list.length && terminal)
+          state = !events.length && index === 0 && data.conclusion !== "success" ? "failed" : "skipped";
+        if (terminal && (state === "active" || state === "retrying")) state = "stopped";
+        return {
+          ...stage,
+          short: shortLabel(stage),
+          events: list,
+          state,
+          reached: list.length > 0,
+          start: list[0]?.time,
+          end: list.at(-1)?.time,
+        };
+      });
     const byId = new Map(stages.map((stage) => [stage.id, stage]));
     const latest = events.length ? byId.get(events.at(-1).stage) : null;
     const working = latest && ["active", "retrying"].includes(latest.state) ? latest : null;
@@ -80,25 +93,47 @@ const Goose = (() => {
       if (stage !== working && ["active", "retrying"].includes(stage.state)) stage.state = "stopped";
     }
     const current = working || latest || null;
-    const tools = stages
-      .filter((stage) => stage.kind === "agent")
-      .flatMap((stage) => stage.events.map((event) => parseTool(event.message)).filter(Boolean));
+    const seen = new Set();
+    const tools = [];
+    let edits = 0;
+    for (const e of events) {
+      const a = e.activity;
+      const tool = parseTool(e.message);
+      if (a) {
+        if (seen.has(a.id)) continue;
+        seen.add(a.id);
+        if (a.state === "success" && ["replace_in_file","create_file","delete_file"].includes(a.operation)) edits++;
+      } else if (tool && /^(Replaced lines |Created |Wrote |Deleted )/.test(tool.result)) edits++;
+      if (tool) tools.push({...tool, role:a?.actor, state:a?.state});
+    }
+    if (data.activity) edits = Object.values(data.activity).reduce((n, counts) =>
+      n + ["replace_in_file","create_file","delete_file"].reduce((v,k) => v+(counts[k+".success"]||0),0),0);
     const tests = tools.filter((tool) => tool.tool === "run_tests" && !/refused/.test(tool.result));
-    const main = [...manifest.plan, "edit", "change-review", "verification", "publish"];
+    const main = [...planned, "edit", "change-review", "verification", "publish"];
     return {
       stages,
       byId,
       current,
       live: !terminal,
+      outcomeTitle: data.result?.title || (terminal ? "Outcome unconfirmed" : "Observing"),
       tools,
-      edits: tools.filter(
-        (tool) => ["replace_in_file", "create_file", "delete_file"].includes(tool.tool) && !tool.bad,
-      ).length,
+      edits,
       tests,
       passed: main.filter((id) => byId.get(id)?.state === "succeeded").length,
       total: main.length,
-      attempts: ["edit", "repair-1", "repair-2"].filter((id) => byId.get(id)?.reached).length,
+      attempts: data.candidate_attempt ?? ["edit", "repair-1", "repair-2"].filter((id) => byId.get(id)?.reached).length,
       question: stages.find((stage) => stage.state === "clarification") || null,
+    };
+  }
+
+  function measured(u) {
+    const format = n => n.toLocaleString("en-US");
+    const amount = (u?.nano_usd || 0) / 1e9;
+    const cost = amount && amount < .0001 ? "<$0.0001" : "$" + amount.toFixed(4);
+    return {
+      cost: u?.estimated && u?.reported ? "Mixed" : u?.priced ? cost + (u.priced < u.units ? " *" : "") : "—",
+      tokens: u?.measured ? format(u.tokens) + (u.measured < u.units ? " *" : "") : "—",
+      split: u?.measured && (u.input_known ?? u.measured) >= u.measured && (u.output_known ?? u.measured) >= u.measured && u.input + u.output === u.tokens ? format(u.input) + " in · " + format(u.output) + " out" : "Split unavailable",
     };
   }
 
@@ -116,6 +151,18 @@ const Goose = (() => {
     } catch {
       return null;
     }
+  }
+
+  // Old runs combined instructions, thread JSON and task prose into one field.
+  function segments(text) {
+    return String(text)
+      .split("\n")
+      .map((line) => {
+        const value = line.startsWith("[") ? json(line) : null;
+        return Array.isArray(value) && value.length && value.every((t) => Array.isArray(t?.messages))
+          ? value
+          : line;
+      });
   }
 
   function messages(events) {
@@ -145,6 +192,17 @@ const Goose = (() => {
     pullrequestreview: "Review summary",
   };
   const anchor = (kind, root) => kind + (kind === "discussion_r" ? "" : "-") + root;
+  function disposition(t, result) {
+    const pair = Object.entries(result?.expected || {}).find(([key,item]) =>
+      t.key ? key === t.key : item.kind === t.kind && anchor(item.kind,item.root) === t.id);
+    const effect = pair && result.effects?.[pair[0]];
+    const action = t.action || pair?.[1].action || "unresolved";
+    const pending = pair?.[1].pending || action === "clarify" || action === "unresolved";
+    const receipt = effect?.state === "confirmed" ? (effect.existing ? "previously replied" : "reply published") :
+      "reply " + (effect?.state || (pair ? "pending confirmation" : "unconfirmed"));
+    return action + (pending && action !== "unresolved" ? " · unresolved" : "") + " · " + receipt;
+  }
+
   function feedback(events) {
     const threads = new Map();
     for (const e of events)
@@ -165,23 +223,28 @@ const Goose = (() => {
   }
 
   function team(manifest, data, model) {
-    const log = messages(data.events);
+    const log = messages(data.team_log || data.events);
     let active = null;
     const tools = [];
     const owners = new Map();
     for (const e of data.events) {
       const sent = messages([e])[0];
       if (sent) {
-        owners.set(e.stage, sent.sender);
+        owners.set(e.stage, sent.recipient === "team" ? sent.sender : sent.recipient);
         if (sent.sender === "orchestrator" && ["tester", "implementer"].includes(sent.recipient))
           owners.set(e.stage, sent.recipient);
       }
       const tool = parseTool(e.message);
-      if (tool) tools.push({ ...tool, time: e.time, role: owners.get(e.stage) });
+      const actor = e.activity?.actor?.replace(/^swarm\//,"");
+      const owner = ["manager","act","coordinate"].includes(actor) ? "orchestrator" :
+        actor === "gate" ? "reviewer" : actor;
+      if (roles.includes(owner)) owners.set(e.stage,owner);
+      if (tool) tools.push({ ...tool, time:e.time, role:owner || owners.get(e.stage) });
     }
     const stage = model.current;
     if (model.live && ["active", "retrying"].includes(stage?.state)) {
       active =
+        owners.get(stage.id) ||
         manifest.roles?.[stage.id] ||
         (stage.id.startsWith("change-review")
           ? "reviewer"
@@ -195,7 +258,21 @@ const Goose = (() => {
       data.events.some((e) => e.details?.some((d) => d.title === "Execution mode" && d.text === "swarm"));
     return { log, active, tools, swarm };
   }
-  return { messages, parseTool, derive, clock, json, STATE_LABEL, KIND_LABEL, roles, kinds, feedback, team };
+  return {
+    measured,
+    segments,
+    messages,
+    parseTool,
+    derive,
+    clock,
+    json,
+    STATE_LABEL,
+    KIND_LABEL,
+    roles,
+    kinds,
+    feedback, disposition, anchor,
+    team,
+  };
 })();
 
 function start() {
@@ -351,6 +428,100 @@ function start() {
     node.setAttribute("aria-label", G.STATE_LABEL[state] || "Recorded");
     return node;
   }
+  function prose(parent, text) {
+    for (const [index, part] of String(text).split("```").entries()) {
+      if (!part.trim()) continue;
+      if (index % 2) parent.append(el("pre", "snippet", part.replace(/^[a-z0-9_-]*\n/i, "")));
+      else parent.append(el("p", "body", part.trim()));
+    }
+  }
+  function readable(title, text) {
+    const wrap = box("transcript", el("h4", "", title));
+    const captions = {
+      points: "Findings",
+      paths: "Files cited",
+      status: "Decision",
+      root: "Thread",
+      outdated: "Outdated location",
+      line: "Line",
+      kind: "Comment type",
+      handoffs: "Earlier decisions",
+      round: "Attempt",
+      recipient: "Assigned to",
+      sender: "From",
+      base: "Starting commit",
+      messages: "Discussion",
+      requests: "Reviewer requests",
+      author: "Reviewer",
+      body: "Comment",
+      path: "File",
+      requirements: "Acceptance checks",
+      target: "Next specialist",
+      read: "Read access",
+      write: "Write access",
+    };
+    let count = 0;
+    function render(parent, value, key = "", depth = 0) {
+      if (++count > 130 || depth > 7) {
+        if (count === 131) parent.append(note("Preview limited. Open structured data for the remainder."));
+        return;
+      }
+      if (key)
+        parent.append(
+          el("strong", "field", Object.hasOwn(captions, key) ? captions[key] : key.replaceAll(/[-_]/g, " ")),
+        );
+      if (Array.isArray(value)) {
+        if (!value.length) parent.append(note("None"));
+        else if (key === "paths" || key === "read" || key === "write")
+          for (const p of value.slice(0, 16)) parent.append(el("code", "chip", p));
+        else
+          for (const child of value.slice(0, 24)) {
+            const unit = box("entry");
+            render(unit, child, "", depth + 1);
+            parent.append(unit);
+          }
+      } else if (value && typeof value === "object") {
+        for (const [name, child] of Object.entries(value).slice(0, 32)) {
+          if (name === "key" || name === "last_pending") continue;
+          const group = box("record");
+          render(group, child, name, depth + 1);
+          parent.append(group);
+        }
+      } else
+        prose(parent, value === null ? "Unavailable" : value === true ? "Yes" : value === false ? "No" : value);
+    }
+    const value = G.json(text);
+    if (value && typeof value === "object") {
+      render(wrap, value);
+      const raw = el("details", "raw");
+      raw.append(el("summary", "", "Structured data"), el("pre", "", JSON.stringify(value, null, 2)));
+      wrap.append(raw);
+    } else if (title === "Context paths" || title === "Pending files")
+      for (const path of text.split("\n")) wrap.append(el("code", "chip", path));
+    else if (title === "Repository excerpts" || title === "Agent actions") wrap.append(el("pre", "", text));
+    else {
+      let lines = [];
+      for (const line of G.segments(text)) {
+        if (typeof line === "string") lines.push(line);
+        else {
+          prose(wrap, lines.join("\n"));
+          lines = [];
+          render(wrap, line, "messages");
+        }
+      }
+      prose(wrap, lines.join("\n"));
+    }
+    return wrap;
+  }
+  function patchView(file) {
+    const fold = el("details", "patch");
+    fold.append(el("summary", "", file.path + " · Published diff"));
+    const pre = el("pre");
+    for (const line of (file.patch || "Preview unavailable").split("\n"))
+      pre.append(el("span", line.startsWith("+") ? "plus" : line.startsWith("-") ? "minus" : "", line + "\n"));
+    fold.append(pre);
+    return fold;
+  }
   function activity(events) {
     const feed = box("feed");
     for (const e of [...events].reverse()) {
@@ -368,16 +539,11 @@ function start() {
         ),
         icon(tool ? (tool.bad ? "failed" : "succeeded") : status),
       );
-      item.append(
-        head,
-        el(
-          "pre",
-          "",
-          tool
-            ? tool.result
-            : (e.details || []).map((d) => d.title + "\n" + d.text).join("\n\n") || G.STATE_LABEL[e.status],
-        ),
-      );
+      item.append(head);
+      if (e.activity) item.append(note(e.activity.actor + " · " + e.activity.state));
+      if (tool) item.append(el("pre", "", tool.result));
+      else if (e.details?.length) for (const d of e.details) item.append(readable(d.title, d.text));
+      else item.append(note(G.STATE_LABEL[e.status]));
       feed.append(item);
     }
     if (!events.length) feed.append(note("Waiting for the first event."));
@@ -477,6 +643,15 @@ function start() {
         for (const path of response.paths) chips.append(el("code", "chip", String(path)));
         box.append(el("h3", "", "Files it cited"), chips);
       }
+      if (Array.isArray(response.work)) {
+        box.append(el("h3", "", "Required changes"));
+        for (const item of response.work) {
+          const entry = el("div", "entry");
+          entry.append(el("code", "chip", String(item?.path)), el("p", "", String(item?.action)));
+          entry.append(note("Verify: " + String(item?.check)));
+          box.append(entry);
+        }
+      }
       merged.delete("Validated model response");
     }
     if (merged.has("Agent summary")) {
@@ -516,11 +691,12 @@ function start() {
       for (const [name, text] of Object.entries(failures)) merged.set(`Output of ${name}`, text);
       merged.delete("Redacted failed checks");
     }
+    if (data.change && stage.id === "publish") for (const file of data.change.files) box.append(patchView(file));
     merged.delete("Agent actions");
     if (merged.size) box.append(el("h3", "", "What it was given and returned"));
     for (const [title, text] of merged) {
       const fold = el("details", "raw");
-      fold.append(el("summary", "", title), el("pre", "", text));
+      fold.append(el("summary", "", title), readable(title, text));
       box.append(fold);
     }
   }
@@ -674,7 +850,7 @@ function start() {
     const side = box("rail", label("Feedback · " + threads.length));
     const center = box("conversation");
     const right = box("inspector", label("Round outcome"));
-    const decisions = { revise: "Edit requested", ok: "Question", needs_clarification: "Clarification" };
+    const disposition = t => G.disposition(t,data.result);
     for (const t of threads) {
       const b = button(
         "item-" + t.id,
@@ -689,7 +865,7 @@ function start() {
         box(
           "row",
           el("strong", "", G.kinds[t.kind]),
-          el("small", t.reply ? "succeeded" : "", t.reply ? "Replied" : decisions[t.decision] || "Read"),
+          el("small", "", disposition(t)),
         ),
         el("small", "muted", [t.author, t.path].filter(Boolean).join(" · ")),
         el("p", "", t.body || "View on GitHub"),
@@ -719,15 +895,8 @@ function start() {
       );
       if (data.change && t.decision === "revise") {
         for (const file of data.change.files) {
-          const fold = el("details", "patch");
+          const fold = patchView(file);
           fold.open = file.path === t.path || data.change.files.length === 1;
-          fold.append(el("summary", "", file.path + " · Round diff"));
-          const pre = el("pre");
-          for (const line of (file.patch || "Preview unavailable").split("\n"))
-            pre.append(
-              el("span", line.startsWith("+") ? "plus" : line.startsWith("-") ? "minus" : "", line + "\n"),
-            );
-          fold.append(pre);
           center.append(fold);
         }
       }
@@ -738,16 +907,18 @@ function start() {
             "row",
             bird(0),
             el("strong", "", "Goose"),
-            el("small", t.reply ? "succeeded" : "", t.reply ? "Replied" : "No reply yet"),
+            el("small", "", disposition(t)),
           ),
-          el("p", "", t.reply || decisions[t.decision] || "Assessing this comment"),
+          el("p", "", [t.assessment,...(t.points || []),...(t.paths || [])].filter(Boolean).join(" · ")),
+          el("p", "", t.reply || "No reply text observed."),
         ),
       );
     }
-    const replies = threads.filter((t) => t.reply).length;
-    const confirmed = data.change || data.events.some((e) => e.message === "Verified review commit");
+    const receipts = Object.entries(data.result?.effects || {});
+    const replies = receipts.filter(([k, effect]) => k.length === 64 && effect.state === "confirmed" && !effect.existing).length;
+    const confirmed = data.result?.effects?.commit?.state === "confirmed";
     const check = model.stages.filter((s) => s.id.startsWith("verification") && s.reached).at(-1);
-    const ok = !model.live && data.conclusion === "success" && replies > 0;
+    const ok = !model.live && data.result?.success && replies > 0;
     const overview = button("outcomeBird", "outcomeBird", "", () => {
       view = "stages";
     });
@@ -762,7 +933,7 @@ function start() {
       [check?.state || "skipped", check ? "Checks · " + G.STATE_LABEL[check.state] : "Checks not run"],
       [confirmed ? "succeeded" : "upcoming", confirmed ? "Commit verified" : "No verified commit reported"],
       [
-        replies && replies === threads.length ? "succeeded" : "upcoming",
+        ok && !data.result?.pending && replies === threads.length ? "succeeded" : "upcoming",
         replies + (replies === 1 ? " reply posted" : " replies posted"),
       ],
     ])
@@ -785,11 +956,64 @@ function start() {
     main.append(side, center, right);
   }
 
+  $("breakdown").onclick = () => $("usage").showModal();
+  function showUsage() {
+    const u = data.usage;
+    const a = data.result?.work?.accounting;
+    const mismatch = data.history?.usage_mismatch;
+    const totals = a && mismatch ? {
+      ...a, nano_usd:a.estimated+a.reported, reported:a.reports, estimated:a.priced-a.reports
+    } : u;
+    const value = G.measured(totals);
+    const vertex = u?.provider === "vertex-express";
+    $("spend").textContent = value.cost;
+    $("basis").textContent = mismatch ? "Attempt totals · partial detail" : !u ? (model.live ? "Awaiting usage" : "Unavailable") :
+      !u.priced ? "Price unavailable" : (u.reported ? "CLI reported" : "Estimated") + (u.priced < u.units ? " · partial" : " · USD");
+    $("tokens").textContent = value.tokens;
+    $("split").textContent = u ? value.split : "Input / output";
+    $("calls").textContent = totals?.units ?? "—";
+    $("unit").textContent = !u || vertex ? "Observations" : "AI sessions";
+    $("coverage").textContent = totals ? totals.measured + " of " + totals.units + " metered" : "Awaiting records";
+    $("timing").textContent = model.live ? "In progress" : "Final duration";
+    $("retries").textContent = data.retries ?? data.events.filter(e => e.retry?.state === "started").length;
+    const repairs = Math.max(0,model.attempts-1);
+    $("repairs").textContent = repairs + " repair" + (repairs === 1 ? "" : "s") + " · " + model.edits + " edits" + (data.net ? " · " + data.net.files + " net files" : "");
+    const ledger = $("ledger");
+    ledger.replaceChildren();
+    $("usageNote").textContent = !u ? "No provider usage has been reported for this run." :
+      u.model + " · " + u.provider + ". " + (vertex ?
+        "Standard global text rates. Cached input and reasoning are included in the totals. " :
+        "Session totals from the CLI. Missing pricing is shown as a dash. ") +
+      "Estimates exclude Actions, credits, tax and discounts. An asterisk marks incomplete data. Retries count observed starts. A session can exceed an admission threshold. Repairs are separate.";
+    if (mismatch) ledger.append(note("The attempt summary and received activity disagree. The bar uses the attempt summary. Detail includes received observations only."));
+    if (!u) return;
+    if (u.sessions) ledger.append(note(Object.keys(u.sessions).length + " sessions observed · " +
+       u.partial + " partial · " + u.unavailable + " unavailable · " + u.malformed + " malformed · " + (u.units-u.priced) + " unpriced"));
+    for (const k of ["estimated","reported"]) if (u[k]) ledger.append(note(k+" USD "+(u[k+"_nano"]/1e9).toFixed(6)));
+    if (vertex && u.cached_known === u.units && u.thinking_known === u.units && u.input + u.output === u.tokens)
+      ledger.append(note(u.cached.toLocaleString("en-US") + " cached input · " + u.thinking.toLocaleString("en-US") + " reasoning tokens"));
+    for (const [label, groups] of [["By stage", u.stages], ["By agent step", u.roles], ["By session", u.sessions || {}]]) {
+      const table = el("table");
+      const row = (items, tag) => {
+        const tr = el("tr");
+        for (const item of items) tr.append(el(tag, "", String(item)));
+        table.append(tr);
+      };
+      row([label,vertex ? "Calls" : "Sessions","Tokens","Model USD"],"th");
+      for (const [key, stats] of Object.entries(groups)) {
+        const display = groups === u.stages ? model.byId.get(key)?.label : null;
+        const m = G.measured(stats);
+        row([display || key.replaceAll("-", " "),stats.units,m.tokens,m.cost],"td");
+      }
+      ledger.append(table);
+    }
+  }
+
   function tick() {
     if (!data) return;
     const start = Date.parse(data.started) || data.events[0]?.time;
-    const end = model.live ? Date.now() : data.events.at(-1)?.time;
-    $("elapsed").textContent = "Elapsed  " + (start && end ? G.clock(end - start) : "—");
+    const end = model.live ? Date.now() : Date.parse(data.ended) || data.events.at(-1)?.time;
+    $("elapsed").textContent = (start && end ? G.clock(end - start) : "—");
   }
 
   function render(interaction = false) {
@@ -824,24 +1048,13 @@ function start() {
       if (!enabled) tab.title = "Unavailable for this run";
       tabs.append(tab);
     }
-    const status = model.live
-      ? data.status === "queued"
-        ? "Queued"
-        : "Live"
-      : model.question
-        ? "Needs input"
-        : data.conclusion === "success"
-          ? "Completed"
-          : cap(data.conclusion || "Stopped");
+    const status = model.outcomeTitle;
     $("status").textContent = status;
-    $("status").className = model.live
-      ? "active"
-      : data.conclusion === "success" && !model.question
-        ? "succeeded"
-        : "failed";
+    $("status").className = model.live ? "active" : data.result?.success ? "succeeded" : "failed";
+    showUsage();
     $("stats").textContent = model.attempts
       ? `Attempt ${model.attempts} of 3 · ${model.edits} ${model.edits === 1 ? "edit" : "edits"}`
-      : "No editing session";
+      : model.edits ? model.edits + " observed edits" : "No observed edits";
     $("title").textContent = data.review ? "Review PR #" + data.review : data.task || "Goose run";
     $("title").title = data.task;
     $("repo").textContent = data.repo;
@@ -858,8 +1071,35 @@ function start() {
     if (data.review) link(links, "PR #" + data.review, repoURL + "/pull/" + data.review);
     else if (data.draft) link(links, "Open draft", data.draft);
     const notice = $("notice");
+    const openDetails = new Set(Array.from(notice.querySelectorAll("details[open]"), d=>d.firstChild.textContent));
     notice.replaceChildren();
+    if (data.recent_errors?.length) {
+      const errors = document.createElement("details");
+      errors.append(el("summary","","Recent interruptions and questions"));
+      for (const text of data.recent_errors) errors.append(el("p","",text));
+      notice.append(errors);
+    }
+    if (data.lineage) notice.append(el("span","",data.lineage));
+    if (data.activity) {
+      const detail = document.createElement("details");
+      detail.append(el("summary","","Observed tool operations by owner"));
+      for (const [owner,counts] of Object.entries(data.activity))
+        detail.append(el("p","",owner + " · " + Object.entries(counts).map(([k,v])=>k+" × "+v).join(" · ")));
+      notice.append(detail);
+    }
+    if (data.history) notice.append(el("span","", "Activity " + data.history.state +
+      (data.last_event ? " · last event " + new Date(data.last_event).toLocaleTimeString() : "") +
+      (data.result?.observation?.last_success ? " · last poll " + new Date(data.result.observation.last_success*1000).toLocaleTimeString() : "")));
     if (data.notice) notice.append(el("span", "", data.notice));
+    if (!model.live && data.report) {
+      for (const line of data.report) {
+        const detail = el("span", "", line);
+        const url = line.match(/https:\/\/github\.com\/[^\s]+$/)?.[0];
+        if (url?.startsWith(repoURL + "/")) link(detail, "Open", url);
+        notice.append(detail);
+      }
+    }
+    for (const d of notice.querySelectorAll("details")) d.open = openDetails.has(d.firstChild.textContent);
     if (model.question) notice.append(el("span", "", model.question.events.at(-1).message));
     for (const job of data.jobs || [])
       if (job.conclusion && !["success", "skipped"].includes(job.conclusion)) link(notice, job.name, job.url);
@@ -923,7 +1163,11 @@ function start() {
         repoURL = "https://github.com/" + data.repo;
         model = G.derive(manifest, data);
         team = G.team(manifest, data, model);
-        threads = G.feedback(data.events);
+        threads = G.feedback(data.feedback || data.events);
+        for (const [key,item] of Object.entries(data.result?.expected || {})) {
+          if (item.kind && !threads.some(t=>t.key===key || t.id===G.anchor(item.kind,item.root)))
+            threads.push({...item,key,id:G.anchor(item.kind,item.root)});
+        }
         document.body.classList.remove("offline");
         render();
         last = raw;

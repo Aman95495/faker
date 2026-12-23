@@ -1,14 +1,86 @@
 {
   "plan": [
-    {"id": "context", "label": "Project context", "about": "Identifies relevant behavior, conventions and gaps in the excerpts collected by the runner."},
-    {"id": "brainstorm", "label": "Brainstorming", "about": "Proposes two or three ways to solve the task, including no change, and recommends one."},
-    {"id": "think-before-coding", "label": "Think before coding", "group": "Planning", "about": "States its interpretation and assumptions. Stops to ask you if an essential decision is missing."},
-    {"id": "simplicity-first", "label": "Simplicity first", "group": "Planning", "about": "Shrinks the approach to the smallest complete change that reuses existing code."},
-    {"id": "surgical-changes", "label": "Surgical changes", "group": "Planning", "about": "Names the exact files and symbols to change, and what must stay untouched."},
-    {"id": "goal-driven-execution", "label": "Goal-driven execution", "group": "Planning", "about": "Turns the task into checkable acceptance criteria and the tests that prove them."},
-    {"id": "plan-review", "label": "Plan review", "about": "A reviewer approves the plan or stops the run with findings or a question."}
+    {
+      "id": "context",
+      "label": "Project context",
+      "about": "Inspect project conventions and follow relevant code and tests using read-only tools.",
+      "tools": [
+        "list_files",
+        "search",
+        "read_file"
+      ],
+      "output": "observations",
+      "turns": 15,
+      "timeout": 360,
+      "retries": 2
+    },
+    {
+      "id": "brainstorm",
+      "label": "Brainstorming",
+      "about": "Compares two approaches and recommends one. Includes no change if the behavior already exists.",
+      "inputs": [
+        "context"
+      ]
+    },
+    {
+      "id": "think-before-coding",
+      "label": "Think before coding",
+      "group": "Planning",
+      "about": "States its interpretation and assumptions. Stops to ask you if an essential decision is missing."
+    },
+    {
+      "id": "simplicity-first",
+      "label": "Simplicity first",
+      "group": "Planning",
+      "about": "Shrinks the approach to the smallest complete change that reuses existing code."
+    },
+    {
+      "id": "surgical-changes",
+      "label": "File-by-file work plan",
+      "group": "Planning",
+      "about": "Defines required writes, actions and checks separately from read-only references.",
+      "output": "work"
+    },
+    {
+      "id": "goal-driven-execution",
+      "label": "Acceptance checks",
+      "group": "Planning",
+      "about": "Turns the task into checkable acceptance criteria and the tests that prove them."
+    },
+    {
+      "id": "plan-review",
+      "label": "Plan review",
+      "about": "A reviewer approves the plan or stops the run with findings or a question."
+    }
   ],
   "files_from": "surgical-changes",
-  "edit_handoffs": ["surgical-changes", "goal-driven-execution", "plan-review"],
-  "pr_notes": ["surgical-changes", "goal-driven-execution"]
+  "edit_handoffs": [
+    "surgical-changes",
+    "goal-driven-execution",
+    "plan-review"
+  ],
+  "pr_notes": [
+    "surgical-changes",
+    "goal-driven-execution"
+  ],
+  "execution": {
+    "order": [
+      "verify",
+      "review"
+    ],
+    "edit": {
+      "turns": 40,
+      "timeout": 900
+    },
+    "repair": {
+      "timeout": 900
+    },
+    "change-review": {
+      "timeout": 360
+    }
+  },
+  "budget": {
+    "calls": 60,
+    "seconds": 3000
+  }
 }

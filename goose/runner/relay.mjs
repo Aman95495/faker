@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
@@ -29,8 +29,7 @@ const finished = new Promise((resolve) => {
   child.once("error", () => { exit = 1; resolve(); });
 });
 
-let offset = 0;
-let sequence = 0;
+import { batches } from "./batches.mjs";
 let client;
 try {
   const packagePath = join(temp, "goose-progress-deps/node_modules/@actions/artifact");
@@ -42,20 +41,14 @@ try {
   console.log("Goose check: live progress uploader unavailable; terminal progress continues.");
 }
 
-async function flush() {
-  if (!client || sequence >= 180) return;
-  const data = await readFile(spool);
-  const lastLine = data.lastIndexOf(10) + 1;
-  if (lastLine <= offset) return;
+const stream = batches(async (sequence, bytes) => {
   const file = join(directory, "events.ndjson");
-  await writeFile(file, data.subarray(offset, lastLine));
-  const name = ["goose-progress", process.env.GITHUB_RUN_ATTEMPT, phase, ++sequence].join("-");
-  try {
-    await client.uploadArtifact(name, [file], directory, { retentionDays: 1 });
-    offset = lastLine;
-  } catch {
-    console.log("Goose check: a progress upload failed; the next batch will include the pending events.");
-  }
+  await writeFile(file, bytes);
+  const name = ["goose-progress", process.env.GITHUB_RUN_ATTEMPT, phase, sequence].join("-");
+  await client.uploadArtifact(name, [file], directory, { retentionDays: 1 });
+});
+async function flush(final = false) {
+  return client && stream.flush(await readFile(spool), final);
 }
 
 while (exit === undefined) {
@@ -63,5 +56,15 @@ while (exit === undefined) {
   if (exit === undefined) await flush();
 }
 await finished;
-await flush();
+// Never assert delivery from a child exit. Only the trusted publisher can confirm it.
+if (exit !== 0) {
+  const event = { stage: "publish", status: "stopped", time: Date.now(),
+    message: phase === "publish" ? "Publication incomplete. Check remote receipts before retry." :
+      "Work stopped. No publication authorized.", details: [] };
+  await appendFile(spool, JSON.stringify(event) + "\n");
+}
+while (await flush(true)) { /* Drain only complete, bounded batches. */ }
+if (!stream.closed) {
+  console.log("Goose check: progress incomplete. Consult the terminal logs for the final outcome.");
+}
 process.exitCode = exit;

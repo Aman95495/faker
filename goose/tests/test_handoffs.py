@@ -18,13 +18,27 @@ from goose.runner.publish import Refusal
 EVIDENCE = {"README.rst": "Locale names are normalized."}
 SETTINGS = {"edit": ["README.rst"], "focused": [], "full": []}
 AGENT = {"harness": "goose", "provider": "google", "model": "m", "key_env": "GOOGLE_API_KEY", "pace_seconds": 0}
-VALID = {"status": "ok", "paths": ["README.rst"], "points": ["Document locale normalization."]}
+VALID = {"status": "ok", "paths": ["README.rst"], "points": ["Document locale normalization.", "No gaps."]}
 
 
 class PlanningHandoffTests(unittest.TestCase):
     def run_pipeline(self, ask):
         with patch("goose.runner.pipeline.context", return_value=(EVIDENCE, [])), redirect_stdout(io.StringIO()):
             return pipeline(None, SETTINGS, "Describe locale normalization.", ask, Mock())
+
+    def test_citation_ids_resolve_only_inside_the_current_packet(self):
+        ask = Mock(side_effect=[dict(VALID, paths=["@1"]), dict(VALID, status="revise")])
+        self.assertEqual(self.run_pipeline(ask), (None, "plan revise"))
+        self.assertEqual(ask.call_args.args[1]["handoffs"]["context"]["paths"], ["README.rst"])
+        for paths, why in (
+            (["@2"], "unknown file"),
+            (["@1", "README.rst"], "duplicate citation"),
+            ([{}], "invalid citation type"),
+        ):
+            ask = Mock(return_value=dict(VALID, paths=paths))
+            with self.assertRaisesRegex(InvalidAnswer, why):
+                self.run_pipeline(ask)
+            self.assertEqual(ask.call_count, 1)
 
     def test_invalid_observations_are_classified_and_repaired(self):
         cases = (
@@ -104,7 +118,15 @@ class PlanningHandoffTests(unittest.TestCase):
             os.environ, RUNNER_TEMP=temp, GOOSE_MODEL_API_KEY="mock"
         ):
             ask = GooseAgent(Path(temp), AGENT)
-            with patch("goose.runner.agents.time.sleep"), redirect_stdout(io.StringIO()):
+            ask.budget = {"calls": 60, "seconds": 3000}  # Synthetic responses omit billing data.
+            with patch("goose.runner.agents.time.sleep"), redirect_stdout(io.StringIO()) as output:
+                with patch(
+                    "goose.runner.agents.subprocess.run", return_value=completed('{"points":["untrusted sample')
+                ):
+                    with self.assertRaises(MalformedObservations):
+                        ask("context", packet)
+                    self.assertIn("JSON incomplete offset=", output.getvalue())
+                    self.assertNotIn("untrusted sample", output.getvalue())
                 with patch(
                     "goose.runner.agents.subprocess.run",
                     side_effect=[completed('{"status":'), completed(json.dumps(VALID))],

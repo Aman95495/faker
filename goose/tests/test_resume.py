@@ -14,8 +14,8 @@ from goose.runner.progress import text_error
 from goose.runner.publish import GOOSE, Refusal
 
 EVIDENCE = {"README.rst": "Locale names are normalized."}
-SETTINGS = {"edit": ["README.rst"], "focused": [], "full": []}
-OK = {"status": "ok", "paths": ["README.rst"], "points": ["Document locale normalization."]}
+SETTINGS = {"edit": ["README.rst"], "focused": [], "full": [["check"]]}
+OK = {"status": "ok", "paths": ["README.rst"], "points": ["Document locale normalization.", "Missing locale."]}
 
 
 def run(ask, saved=None, state=None):
@@ -27,7 +27,7 @@ class ResumeTests(unittest.TestCase):
     def test_clarification_resumes_at_the_stage_that_asked(self):
         question = dict(OK, status="needs_clarification", points=["Which locale should the example use?"])
         state = {}
-        ask = Mock(side_effect=[OK, OK, question])
+        ask = Mock(side_effect=[OK, dict(OK, points=["one", "two", "A: first"]), question])
         (result, outcome), output = run(ask, state=state)
         self.assertEqual((result, outcome), (None, "plan needs_clarification"))
         self.assertIn("Goose question: Which locale should the example use?", output)
@@ -52,7 +52,25 @@ class ResumeTests(unittest.TestCase):
 
     def test_edit_feedback_is_restored_only_after_a_complete_plan(self):
         saved = {
-            "handoffs": {stage: OK for stage in PLAN_STAGES},
+            "handoffs": {
+                stage: dict(
+                    OK,
+                    **(
+                        dict(
+                            kind="maintenance", work=[dict(path="README.rst", action="Example", check="Verify example")]
+                        )
+                        if stage == "surgical-changes"
+                        else {}
+                    ),
+                    points={
+                        "brainstorm": ["one", "two", "A: one"],
+                        "simplicity-first": ["one", "two", "three"],
+                        "goal-driven-execution": ["a - verify: one", "b - verify: two"],
+                        "plan-review": ["R1: done", "R2: done"],
+                    }.get(stage, OK["points"]),
+                )
+                for stage in PLAN_STAGES
+            },
             "feedback": ["Keep the example under ten lines."],
             "failures": {"full 1": "AssertionError in test_proxy"},
         }
@@ -67,6 +85,30 @@ class ResumeTests(unittest.TestCase):
         bad = dict(saved, failures={"rm -rf": "x"}, feedback=["x" * 281])
         run(ask, bad)
         self.assertEqual((ask.call_args.args[1]["review"], ask.call_args.args[1]["failed_checks"]), ([], {}))
+
+    def test_edit_clarification_rebuilds_instead_of_reusing_an_invalid_plan(self):
+        for outcome in ("edit needs clarification", "change review needs_clarification"):
+            saved = {"handoffs": {"context": OK}, "outcome": outcome, "clarifications": ["Use the new parser."]}
+            ask = Mock(return_value=dict(OK, status="revise"))
+            run(ask, saved)
+            self.assertEqual(ask.call_args.args[0], "context")
+            self.assertEqual(ask.call_args.args[1]["clarifications"], saved["clarifications"])
+
+    def test_old_inline_citations_replan_even_on_same_base(self):
+        saved = {"handoffs": {"context": dict(OK, points=["Inspect @1", "Limits"])}}
+        ask = Mock(return_value=dict(OK, status="revise"))
+        run(ask, saved)
+        self.assertEqual(ask.call_args.args[0], "context")
+
+    def test_changed_base_replans_even_when_paths_match(self):
+        saved = {"base": "a" * 40, "handoffs": {"context": OK}, "clarifications": ["Use en_US."]}
+        ask = Mock(return_value=dict(OK, status="revise"))
+        state = {}
+        with patch("goose.runner.pipeline.context", return_value=(EVIDENCE, [])), redirect_stdout(io.StringIO()):
+            pipeline(Mock(sha="b" * 40), SETTINGS, "task", ask, Mock(), saved, state)
+        self.assertEqual(ask.call_args.args[0], "context")
+        self.assertEqual(ask.call_args.args[1]["clarifications"], saved["clarifications"])
+        self.assertEqual(state["base"], "b" * 40)
 
     def test_unsafe_stops_are_marked_not_resumable(self):
         state = {}
@@ -95,14 +137,14 @@ class TextTests(unittest.TestCase):
         self.assertIn("exceeds", text_error("x" * 4001, 4000))
 
     def test_prompt_files_fit_the_recipe(self):
-        for path in sorted((GOOSE / "prompts").glob("*.md")):
+        for path in sorted((GOOSE / "prompts").glob("*/*.md")):
             with self.subTest(prompt=path.name):
                 text = path.read_text(encoding="utf-8")
                 self.assertTrue(0 < len(text) <= 6000)
                 # Goose renders recipe prompts as templates.
                 self.assertNotRegex(text, r"\{[{%#]")
         self.assertEqual(
-            {path.stem for path in (GOOSE / "prompts").glob("*.md")},
+            {path.stem for path in (GOOSE / "prompts" / "singleAgent").glob("*.md")},
             {*PLAN_STAGES, "edit", "repair", "change-review"},
         )
 

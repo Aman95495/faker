@@ -21,10 +21,23 @@
       </div>
       <div id="links"></div>
     </section>
+    <section class="meter" aria-label="Task usage">
+      <div><small>Model cost</small><strong id="spend">—</strong><span id="basis">Awaiting usage</span></div>
+      <div><small>Total tokens</small><strong id="tokens">—</strong><span id="split">Input / output</span></div>
+      <div><small>Elapsed time</small><strong id="elapsed">—</strong><span id="timing"></span></div>
+      <div><small id="unit">Model calls</small><strong id="calls">—</strong><span id="coverage"></span></div>
+      <div><small>Retries</small><strong id="retries">0</strong><span id="repairs"></span></div>
+      <button id="breakdown" aria-haspopup="dialog">Usage details ↗</button>
+    </section>
+    <dialog id="usage" aria-labelledby="usageTitle">
+      <form method="dialog"><button>Close ×</button></form>
+      <h2 id="usageTitle">Task usage</h2>
+      <p id="usageNote"></p><div id="ledger"></div>
+    </dialog>
     <div id="notice" role="status"></div>
     <main id="workspace"></main>
     <footer>
-      <b id="status" role="status"></b><span id="elapsed"></span><span id="stats"></span>
+      <b id="status" role="status"></b><span id="stats"></span>
       <button id="motion" aria-pressed="false">Pause motion</button>
     </footer>
     <!-- manifest -->

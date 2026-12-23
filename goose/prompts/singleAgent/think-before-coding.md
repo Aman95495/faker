@@ -1,0 +1,1 @@
+Stage: think-before-coding. Interpret the task in light of clarifications and repository behavior. Identify the assumption most likely to change the result. If a material user decision remains open, return needs_clarification with a precise question and a reasoned default. Leave implementation choices to the editor.

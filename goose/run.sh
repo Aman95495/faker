@@ -59,9 +59,12 @@ esac
 repo=${repo%.git}
 [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || exit 2
 ref=$(git symbolic-ref --short HEAD)
+approved=$(gh api --hostname github.com "repos/$repo" --jq .default_branch)
+[[ $ref == "$approved" ]] ||
+  { echo "Use the pushed default branch ($approved) to dispatch Goose." >&2; exit 2; }
 workflow=${GOOSE_DISPATCH_WORKFLOW:-goose.yml}
 [[ $workflow =~ ^[a-zA-Z0-9_.-]+\.yml$ ]] || exit 2
-[[ -z $(git status --porcelain -- goose ".github/workflows/$workflow") ]] ||
+[[ -z $(git status --porcelain -- goose ".github/workflows/$workflow" ':(exclude)goose/result/**') ]] ||
   { echo 'Commit the runner and workflow changes before dispatch.' >&2; exit 2; }
 git cat-file -e "HEAD:.github/workflows/$workflow"
 local_sha=$(git rev-parse HEAD)
@@ -85,48 +88,35 @@ else
   fi
   echo "Dispatching Goose (${mode:-single}) on $repo ($ref)."
 fi
-run=$(gh api --hostname github.com --method POST "repos/$repo/actions/workflows/$workflow/dispatches" \
-  -H 'X-GitHub-Api-Version: 2026-03-10' "${inputs[@]}" --jq '.workflow_run_id')
-[[ $run =~ ^[0-9]+$ ]] || { echo 'GitHub did not return a run ID. Check Actions before retrying.' >&2; exit 1; }
-echo "Run: https://github.com/$repo/actions/runs/$run"
-
-finish() {
-  # A run without a draft (question, stop or error) can continue from its checkpoint in a new run.
-  if [[ $2 != drafted && -z $pr ]]; then
-    echo "If goose-checkpoint is available, resume with: bash goose/run.sh --resume $run \"your answer or guidance\"" >&2
+correlation=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+[[ $correlation =~ ^[0-9a-f]{32}$ ]] || exit 1
+echo "Submission: $correlation"
+inputs+=(-f "inputs[correlation]=$correlation")
+export GOOSE_EXPECTED_WORKFLOW=".github/workflows/$workflow" GOOSE_EXPECTED_SHA="$local_sha" GOOSE_EXPECTED_REF="$ref"
+if [[ -n $resume ]]; then
+  binding=$(printf '%s' "$text" | python3 -B -m goose.runner.recovery "$repo" "$resume")
+  [[ $binding =~ ^[1-9][0-9]*-[1-9][0-9]*-[a-f0-9]{64}$ ]] || { echo 'Missing resume proof.' >&2; exit 1; }
+  inputs+=(-f "inputs[binding]=$binding")
+fi
+if ! run=$(gh api --hostname github.com --method POST "repos/$repo/actions/workflows/$workflow/dispatches" \
+  -H 'X-GitHub-Api-Version: 2026-03-10' "${inputs[@]}" --jq '.workflow_run_id'); then
+  run=''
+fi
+if [[ ! $run =~ ^[1-9][0-9]{0,19}$ ]]; then
+  run=$(python3 -B -m goose.dashboard.server correlate "$repo" "$correlation") || run=''
+  if [[ ! $run =~ ^[1-9][0-9]{0,19}$ ]]; then
+    echo "Dispatch unconfirmed. Check https://github.com/$repo/actions for Goose task $correlation before retrying." >&2
+    exit 1
   fi
-  exit "$1"
-}
-
-if dashboard=$(GOOSE_MODE="${mode:-single}" GOOSE_PR="$pr" python3 -B -m goose.dashboard.server start "$repo" "$run" "$display"); then
+fi
+echo "Run: https://github.com/$repo/actions/runs/$run"
+export GOOSE_MODE="${mode:-single}"
+if dashboard=$(printf '%s' "$display" | python3 -B -m goose.dashboard.server start "$repo" "$run" -); then
   echo "Dashboard: $dashboard"
   follow_status=0
   python3 -B -m goose.dashboard.server follow "$dashboard" || follow_status=$?
-  case $follow_status in
-    0) finish 0 drafted ;;
-    2) echo 'Local progress is temporarily unavailable. Watching GitHub Actions directly.' >&2 ;;
-    3) finish 0 stopped ;;
-    *) finish "$follow_status" stopped ;;
-  esac
-else
-  echo 'The local dashboard could not start. Terminal monitoring continues.' >&2
+  [[ $follow_status == 2 ]] || exit "$follow_status"
 fi
-for attempt in 1 2 3 4 5; do
-  gh run view "$run" --repo "$repo" --json status >/dev/null 2>&1 && break
-  sleep 2
-done
-status=0
-gh run watch "$run" --repo "$repo" --compact --exit-status || status=$?
-for attempt in 1 2 3 4 5; do
-  if logs=$(gh run view "$run" --repo "$repo" --log); then
-    summary=$(printf '%s\n' "$logs" | awk '
-      match($0, /Z Goose (stage|attempt|check|question|outcome|draft|PR|error):/) { print substr($0, RSTART + 2) }
-    ')
-    printf '%s\n' "$summary"
-    [[ $summary == *'Goose draft: '* ]] && finish "$status" drafted
-    finish "$status" stopped
-  fi
-  sleep 4
-done
-echo 'The run link has the final job logs once GitHub finishes indexing them.' >&2
-finish 1 stopped
+echo 'Local progress unavailable. Watching GitHub Actions directly.' >&2
+gh run watch "$run" --repo "$repo" --compact --exit-status || true
+python3 -B -m goose.dashboard.server final "$repo" "$run"

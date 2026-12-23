@@ -14,11 +14,43 @@ from unittest.mock import Mock, patch
 
 from goose.runner import tools
 from goose.runner.agents import GooseAgent, make_agent
-from goose.runner.pipeline import PLAN_STAGES, pipeline
+from goose.runner.pipeline import PLAN_STAGES, failure_excerpt, pipeline
 from goose.runner.publish import GOOSE
+from goose.tests.test_contracts import accepted
 
 SOURCE = "def f(x):\n    return x\n"
 OK = {"status": "ok", "paths": ["faker/a.py"], "points": ["Fine."]}
+
+
+class FailureExcerptTests(unittest.TestCase):
+    def test_short_output_and_non_pytest_failures(self):
+        self.assertEqual(failure_excerpt("broken"), "broken")
+        text = "first cause\n" + "detail\n" * 800 + "last result"
+        result = failure_excerpt(text)
+        self.assertTrue(result.startswith("first cause"))
+        self.assertTrue(result.endswith("last result"))
+        self.assertLessEqual(len(result), 2200)
+
+    def test_early_failure_and_final_summary_survive_redaction(self):
+        secret = "ghp_" + "a" * 38
+        text = (
+            "." * 3500
+            + "\n>    example.render()\nE   AttributeError: missing method "
+            + secret
+            + "\n"
+            + "later traceback\n" * 400
+            + "FAILED tests/test_api.py::test_render\n4 failed"
+        )
+        result = failure_excerpt(text)
+        self.assertIn("example.render()", result)
+        self.assertIn("AttributeError: missing method", result)
+        self.assertIn("FAILED tests/test_api.py::test_render", result)
+        self.assertNotIn(secret, result)
+        self.assertLessEqual(len(result), 2200)
+
+    def test_near_end_error_does_not_duplicate(self):
+        result = failure_excerpt("x" * 5000 + "\nerror: last line")
+        self.assertEqual(result.count("error: last line"), 1)
 
 
 class WorkspaceToolTests(unittest.TestCase):
@@ -29,7 +61,11 @@ class WorkspaceToolTests(unittest.TestCase):
         (root / "faker/a.py").write_text(SOURCE)
         (root / "setup.py").write_text("setup()\n")
         state = Path(self.temp.name) / "state.json"
-        self.workspace = tools.Workspace({"root": root, "state": state, "stage": "edit", "image": "img"})
+        # File grants belong to the fixture, independent of the host repository's project.yml.
+        with patch.object(
+            tools, "config", return_value={"edit": ["faker/**/*.py"], "focused": [["python", "-m", "pytest"]]}
+        ):
+            self.workspace = tools.Workspace({"root": root, "state": state, "stage": "edit", "image": "img"})
 
     def tearDown(self):
         self.temp.cleanup()
@@ -39,6 +75,43 @@ class WorkspaceToolTests(unittest.TestCase):
             return self.workspace.call(name, arguments)
         except tools.ToolError as error:
             return f"REFUSED: {error}"
+
+    @patch("goose.runner.tools.PACE_SECONDS", 0)
+    def test_real_operations_in_context_include_ownership_and_reversal(self):
+        w = self.workspace
+        w.stage = "context"
+        w.actor = "swarm/manager"
+        events = Path(self.temp.name) / "events"
+        path = "faker/a.py"
+        tasks = [("read_file", dict(path=path))]
+        for old, new in (("x", "a"), ("a", "b"), ("b", "x"), ("absent", "bad")):
+            tasks.append(("replace_in_file", dict(path=path, old="return " + old, new="return " + new)))
+        tasks.extend(
+            [
+                ("create_file", dict(path="faker/new.py", content="pass")),
+                ("delete_file", dict(path="faker/new.py")),
+                ("read_file", dict(path=".git/hidden")),
+            ]
+        )
+        requests = [
+            json.dumps(dict(id=i, method="tools/call", params=dict(name=n, arguments=a)))
+            for i, (n, a) in enumerate(tasks)
+        ]
+        with patch.dict(os.environ, GOOSE_EVENTS=str(events)):
+            tools.serve(w, requests, io.StringIO())
+        rows = [json.loads(line)["activity"] for line in events.read_text().splitlines()]
+        self.assertEqual(len({r["id"] for r in rows}), 8)
+        self.assertEqual({r["actor"] for r in rows}, {"swarm/manager"})
+        self.assertEqual([r["state"] for r in rows], ["success"] * 4 + ["failed", "success", "success", "refused"])
+        self.assertNotIn(".git/hidden", events.read_text())
+        self.assertEqual((w.root / path).read_text(), SOURCE)
+        self.assertFalse((w.root / "faker/new.py").exists())
+
+    def test_refuses_symlink_to_another_file_inside_workspace(self):
+        root = self.workspace.root
+        (root / "faker/alias.py").symlink_to(root / "setup.py")
+        self.assertIn("REFUSED", self.call("replace_in_file", path="faker/alias.py", old="setup()", new="other()"))
+        self.assertEqual((root / "setup.py").read_text(), "setup()\n")
 
     def test_read_search_and_list_like_an_editor(self):
         self.assertEqual(self.call("read_file", path="faker/a.py"), "1: def f(x):\n2:     return x\n")
@@ -81,6 +154,7 @@ class WorkspaceToolTests(unittest.TestCase):
             for _ in range(tools.MAX_TEST_RUNS - 1):
                 self.call("run_tests")
             last = self.call("run_tests")
+        self.assertIn(f"remaining in this session: {tools.MAX_TEST_RUNS - 1}.", first)
         self.assertIn("FAILED", first)
         self.assertIn("AssertionError: boom", first)
         self.assertEqual(check.call_args.args[:2], ("img", self.workspace.root))
@@ -97,7 +171,27 @@ class WorkspaceToolTests(unittest.TestCase):
         self.assertEqual(check.call_args.args[2], ["python", "-m", "pytest", "faker/a.py::test_f"])
         self.assertEqual(check.call_count, 1)
 
+    @patch.object(tools, "PACE_SECONDS", 0)
+    def test_denied_path_never_reaches_event_or_saved_actions(self):
+        events = Path(self.temp.name) / "events"
+        marker = "ungranted-123.py"
+        self.workspace.scope = ["faker/**/*.py"]
+        for reader in (True, False):
+            self.workspace.read_only = reader
+            for name in ("read_file", "create_file"):
+                request = dict(id=1, method="tools/call", params=dict(name=name, arguments=dict(path=marker)))
+                out = io.StringIO()
+                with patch.dict(os.environ, GOOSE_EVENTS=str(events)):
+                    tools.serve(self.workspace, io.StringIO(json.dumps(request) + "\n"), out)
+                self.assertTrue(json.loads(out.getvalue())["result"]["isError"])
+                for trace in (events.read_text(), self.workspace.state.read_text(), str(self.workspace.actions)):
+                    self.assertNotIn(marker, trace)
+                    self.assertIn("refused", trace)
+
     def test_mcp_stdio_handshake_and_call(self):
+        fixture = self.workspace.root / "tests/sample.py"
+        fixture.parent.mkdir(exist_ok=True)
+        fixture.write_text(SOURCE)
         settings = {"root": str(self.workspace.root), "state": str(self.workspace.state), "stage": "edit", "image": "i"}
         messages = [
             {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
@@ -107,7 +201,7 @@ class WorkspaceToolTests(unittest.TestCase):
                 "jsonrpc": "2.0",
                 "id": 3,
                 "method": "tools/call",
-                "params": {"name": "read_file", "arguments": {"path": "faker/a.py"}},
+                "params": {"name": "read_file", "arguments": {"path": "tests/sample.py"}},
             },
             {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "run_shell", "arguments": {}}},
         ]
@@ -131,7 +225,7 @@ class FakeWorkspace:
     def __init__(self, outcomes):
         self.outcomes = outcomes
 
-    def tool_server(self, stage):
+    def tool_server(self, stage, *, read_only=False):
         return ["python3", "tools.py", stage]
 
     def summary(self):
@@ -139,6 +233,10 @@ class FakeWorkspace:
 
     def collect(self):
         return self.outcomes.pop(0), ["read_file faker/a.py: 1: def f(x):"]
+
+
+PLAN = [accepted(stage, "faker/a.py") for stage in PLAN_STAGES]
+REVIEW = accepted("change-review", "faker/a.py")
 
 
 class SessionLoopTests(unittest.TestCase):
@@ -155,7 +253,7 @@ class SessionLoopTests(unittest.TestCase):
 
     def test_session_files_are_reviewed_verified_and_published(self):
         fixed = {"faker/a.py": SOURCE.replace("return x", "return -x")}
-        ask = Mock(side_effect=[OK] * len(PLAN_STAGES) + [{"status": "ok", "points": ["Negated f."]}, OK])
+        ask = Mock(side_effect=PLAN + [{"status": "ok", "points": ["Negated f."]}, REVIEW])
         (result, outcome), checks = self.run_pipeline(ask, [fixed], [({"focused 1": "passed"}, {})])
         self.assertEqual(outcome, "passed")
         self.assertEqual(result["files"], fixed)
@@ -167,7 +265,7 @@ class SessionLoopTests(unittest.TestCase):
 
     def test_a_session_without_changes_spends_an_attempt_and_repair_continues(self):
         fixed = {"faker/a.py": SOURCE.replace("return x", "return -x")}
-        replies = [OK] * len(PLAN_STAGES) + [{"status": "ok", "points": ["Done."]}, {"status": "ok"}, OK]
+        replies = PLAN + [{"status": "ok", "points": ["Done."]}, {"status": "ok"}, REVIEW]
         ask = Mock(side_effect=replies)
         (result, outcome), _ = self.run_pipeline(ask, [{}, fixed], [({"focused 1": "passed"}, {})])
         self.assertEqual(outcome, "passed")
@@ -180,14 +278,83 @@ class SessionLoopTests(unittest.TestCase):
         from goose.runner.progress import TransientError
 
         fixed = {"faker/a.py": SOURCE.replace("return x", "return -x")}
-        ask = Mock(side_effect=[OK] * len(PLAN_STAGES) + [TransientError("model provider service error")] * 3 + [OK])
+        ask = Mock(side_effect=PLAN + [TransientError("model provider service error")] * 3 + [REVIEW])
         with patch("goose.runner.progress.time.sleep"):
             (result, outcome), _ = self.run_pipeline(ask, [fixed, fixed], [({"focused 1": "passed"}, {})])
         self.assertEqual((outcome, result["files"]), ("passed", fixed))
 
+    def test_rejected_files_cannot_win_a_second_review_unchanged(self):
+        bad = {"faker/a.py": "pass"}
+        ask = Mock(
+            side_effect=PLAN + [{"status": "ok"}, dict(REVIEW, status="revise"), {"status": "ok"}, {"status": "ok"}]
+        )
+        (result, outcome), checks = self.run_pipeline(
+            ask, [bad, bad.copy(), bad.copy()], [({"focused 1": "passed"}, {})]
+        )
+        self.assertIsNone(result)
+        self.assertIn("no reviewed candidate", outcome)
+        self.assertEqual(checks.call_count, 1)
+        self.assertEqual(sum(c.args[0] == "change-review" for c in ask.call_args_list), 1)
+
+    def test_provider_failure_during_unchanged_repair_stops(self):
+        from goose.runner.progress import TransientError
+
+        bad = {"faker/a.py": "pass"}
+        ask = Mock(
+            side_effect=PLAN + [{"status": "ok"}, dict(REVIEW, status="revise")] + [TransientError("rate limit")] * 3
+        )
+        with patch("goose.runner.progress.time.sleep"), self.assertRaises(TransientError):
+            self.run_pipeline(ask, [bad, bad.copy()], [({"focused 1": "failed"}, {"focused 1": "failure"})])
+
+    def test_repair_receives_actionable_feedback_without_untrusted_summary(self):
+        bad = {"faker/a.py": "pass"}
+        fixed = {"faker/a.py": SOURCE.replace("return x", "return -x")}
+        ask = Mock(
+            side_effect=PLAN
+            + [
+                {"status": "ok"},
+                dict(REVIEW, status="revise"),
+                {"status": "ok", "error": "untrusted text"},
+                {"status": "ok"},
+                REVIEW,
+            ]
+        )
+        (result, outcome), checks = self.run_pipeline(
+            ask,
+            [bad, bad.copy(), fixed],
+            [({"focused 1": "failed"}, {"focused 1": "assertion failed"}), ({"focused 1": "passed"}, {})],
+        )
+        last = ask.call_args_list[-2].args[1]
+        self.assertIn("Apply a correction", last["review"][0])
+        self.assertNotIn("untrusted text", str(last))
+        self.assertEqual(last["failed_checks"], {"focused 1": "assertion failed"})
+        self.assertEqual((outcome, checks.call_count, result["files"]), ("passed", 2, fixed))
+
+    def test_refusals_show_categories_without_echoing_text(self):
+        from goose.runner.tools import summary
+
+        for error, label in [
+            ("old occurs 0 times in ", "text not found"),
+            ("old occurs 2 times in ", "multiple matches"),
+            ("Another specialist owns", "write outside assignment"),
+            ("The test budget", "test budget exhausted"),
+            ("unexpected", "refused"),
+        ]:
+            message = summary("replace_in_file", {}, error + " private text", True)
+            self.assertIn(label, message)
+            self.assertNotIn("private text", message)
+
+    def test_unsafe_session_never_falls_through_to_review(self):
+        from goose.runner.publish import Refusal
+
+        ask = Mock(side_effect=PLAN + [dict(status="unsafe", points=["stop"])])
+        with self.assertRaises(Refusal):
+            self.run_pipeline(ask, [{"faker/a.py": "pass"}], [])
+        self.assertEqual(ask.call_count, len(PLAN) + 1)
+
     def test_session_question_stops_for_clarification(self):
         question = {"status": "needs_clarification", "points": ["Should f round?"]}
-        ask = Mock(side_effect=[OK] * len(PLAN_STAGES) + [question])
+        ask = Mock(side_effect=PLAN + [question])
         (_, outcome), _ = self.run_pipeline(ask, [{}], [])
         self.assertEqual(outcome, "edit needs clarification")
 
