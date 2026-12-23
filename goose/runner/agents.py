@@ -15,12 +15,13 @@ import time
 import uuid
 
 from contextlib import nullcontext
+from datetime import datetime, timezone
 from pathlib import Path
 
 from goose.runner import contracts, progress
 from goose.runner.progress import FLOW, GOOSE, SECRET, RepairableFormat, TransientError, log
 from goose.runner.publish import Refusal
-from goose.runner.usage import cli_usage, observation, record
+from goose.runner.usage import cli_usage, observation, record, vertex_counts
 from goose.runner.vertex import vertex_session
 
 HANDOFF_CONTRACT = (
@@ -222,6 +223,29 @@ class Agent:
                 raise AdmissionDenied(f"Run {key} usage unavailable. Budget admission withheld.")
             if total >= self.budget[key]:
                 raise AdmissionDenied(f"Run {key} budget exhausted.")
+
+    def admit_vertex(self, body):
+        """Estimate one serial text request before forwarding. Only actual usage is charged."""
+        self.check_budget(request=True)
+        if "cost_microusd" not in self.budget:
+            return
+        # Reserve uncached UTF-8 bytes as input tokens and the full generation
+        # allowance. This is conservative for text, not a provider invoice.
+        try:
+            limit = json.loads(body).get("generationConfig", {}).get("maxOutputTokens", 8192)
+        except (ValueError, AttributeError, RecursionError):
+            limit = None
+        if type(limit) is not int or not 0 < limit <= 65536:
+            raise AdmissionDenied("Vertex output limit unavailable.")
+        counts = dict(promptTokenCount=len(body), candidatesTokenCount=limit, totalTokenCount=len(body) + limit)
+        quote = vertex_counts(counts, self.settings["model"], datetime.now(timezone.utc).date().isoformat())
+        if "nano_usd" not in quote:
+            raise AdmissionDenied("Vertex request price unavailable.")
+        estimate = (quote["nano_usd"] + 999) // 1000
+        remaining = self.budget["cost_microusd"] - self.measured["cost_microusd"]
+        log("check", f"Vertex forecast {estimate} microUSD, remaining {remaining} microUSD")
+        if estimate > remaining:
+            raise AdmissionDenied("Vertex request estimate exceeds remaining budget.")
 
     def admit(self):
         with self.lock:
@@ -497,7 +521,7 @@ class GooseAgent(Agent):
                 self.settings["model"],
                 schema,
                 lambda usage: self.measure(stage, usage),
-                guard=lambda: self.check_budget(request=True),
+                admit_body=self.admit_vertex,
                 finishes=finishes,
                 single_editor=bool(workspace) and stage in ("edit", "repair"),
             )

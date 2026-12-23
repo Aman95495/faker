@@ -51,7 +51,7 @@ def report_finish(line, finishes=None):
 
 
 @contextmanager
-def vertex_session(env, key, model, schema=None, meter=None, finishes=None, *, single_editor=False, guard=None):
+def vertex_session(env, key, model, schema=None, meter=None, finishes=None, *, single_editor=False, guard=None, admit_body=None):
     # Goose speaks the Gemini Developer API. Keep the Vertex key out of its process.
     token = secrets.token_hex(32)
     method = f"{model}:streamGenerateContent?alt=sse"
@@ -96,9 +96,12 @@ def vertex_session(env, key, model, schema=None, meter=None, finishes=None, *, s
                     body = json.dumps(data, ensure_ascii=False).encode()
             except (AttributeError, TypeError, ValueError, RecursionError):
                 return self.send_error(400)
-            if guard:
+            if guard or admit_body:
                 try:
-                    guard()
+                    if guard:
+                        guard()
+                    if admit_body:
+                        admit_body(body)
                 except Refusal as error:
                     blocked.append(error)
                     return self.send_error(403)

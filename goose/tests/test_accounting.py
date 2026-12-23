@@ -139,6 +139,25 @@ class Accounting(unittest.TestCase):
         self.assertEqual(a.totals["overshoot"], 1)
         self.assertIn("exceeded", self.events.read_text())
 
+    @patch("goose.runner.vertex.http.client.HTTPSConnection")
+    def test_vertex_forecast_before_forward(self, https):
+        with patch.dict(os.environ, GOOSE_PRIVATE_VERTEX_API_KEY="fixture"):
+            agent = make_agent(self.root, SETTINGS)
+        agent.budget = {"cost_microusd": 100000}
+        agent.admit_vertex(b"{}")
+        self.assertEqual(agent.measured["cost_microusd"], 0)
+        agent.measured["cost_microusd"] = 99999
+        env = {}
+        with self.assertRaisesRegex(AdmissionDenied, "remaining budget"):
+            with vertex_session(env, "fixture", SETTINGS["model"], admit_body=agent.admit_vertex):
+                self.assertEqual(post(env)[0], 403)
+        https.assert_not_called()
+        with self.assertRaisesRegex(AdmissionDenied, "limit unavailable"):
+            agent.admit_vertex(b'{"generationConfig":{"maxOutputTokens":0}}')
+        agent.unmeasured.add("cost_microusd")
+        with self.assertRaisesRegex(AdmissionDenied, "usage unavailable"):
+            agent.admit_vertex(b"{}")
+
     def test_timeout_preserves_received_metadata(self):
         partial = b'{"usage":{"input_tokens":3,"output_tokens":8},"total_cost_usd":0.01}'
         with patch.object(self.agent, "run", side_effect=subprocess.TimeoutExpired("fake", 2, output=partial)):
