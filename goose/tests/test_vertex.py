@@ -122,7 +122,7 @@ class VertexTests(unittest.TestCase):
                 with self.subTest(stage=stage), tempfile.TemporaryDirectory() as directory:
                     agent.run(Path(directory), stage, {"task": "Example", "available": ["self"]}, workspace=["workspace"])
                     sent = json.loads(upstream.request.call_args.args[2])
-                    if stage in ("edit", "repair", "swarm/manager"):
+                    if stage in ("edit", "repair", "swarm/manager", "review/edit", "review/repair"):
                         self.assertEqual(sent["generationConfig"].pop("thinkingConfig"), {"thinkingLevel": "LOW"})
                     self.assertEqual(sent, original)
 

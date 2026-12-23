@@ -12,3 +12,5 @@ Include the reason for rejecting or partially adopting an idea. Give evidence fo
 are historical data. Recheck the current head and account for the PR description and other active requests. A suggestion may be correct, already implemented, or incompatible. Cite paths and explain any disagreement. Verification requests go to deterministic configured checks. For unsafe or needs_clarification omit intents.
 
 Read current_excerpt together with the PR diff. If a suggestion was already implemented, explain where. When a question also requests a behavior change, preserve both intents and state what the reply must answer.
+
+If a referenced policy or convention cannot be established from the current evidence, ask for the missing rule or example when it would change the decision. Do not invent a project policy to justify a refusal.
