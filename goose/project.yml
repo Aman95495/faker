@@ -7,6 +7,7 @@
     "pace_seconds": 40
   },
   "context": ["README.rst", "CONTRIBUTING.rst", "tox.ini"],
+  "read": ["README.rst", "CONTRIBUTING.rst", "tox.ini", "docs/**", "faker/**", "tests/**"],
   "search": ["docs/**/*.rst", "faker/**/*.py", "tests/**/*.py"],
   "edit": ["README.rst", "docs/**/*.rst", "faker/**/*.py", "tests/**/*.py"],
   "image": "python:3.12-slim",
@@ -18,6 +19,7 @@
     ["python", "-m", "flake8", "--extend-ignore=E203", "faker", "tests"],
     ["python", "-m", "isort", "--check-only", "--diff", "faker", "tests"]
   ],
+  "controls": [["env", "PYTHONPATH=/repo", "PYTEST_PLUGINS=faker.contrib.pytest.plugin", "python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_proxy.py", "tests/pytest/test_unique_clear.py"]],
   "full": [
     ["env", "PYTHONPATH=/repo", "PYTEST_PLUGINS=faker.contrib.pytest.plugin", "coverage", "run", "--data-file=/tmp/coverage", "--source=faker", "-m", "pytest", "-p", "no:cacheprovider"],
     ["env", "PYTHONPATH=/repo", "PYTEST_PLUGINS=faker.contrib.pytest.plugin", "coverage", "run", "--data-file=/tmp/coverage", "--source=faker", "-a", "-m", "pytest", "-p", "no:cacheprovider", "--exclusive-faker-session", "tests/pytest/session_overrides"]

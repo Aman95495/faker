@@ -154,3 +154,46 @@ const usage = {units:3,measured:2,priced:2,input:1500,output:140,tokens:1640,nan
 assert.deepEqual({...G.measured(usage)}, {cost:"$0.0012 *",tokens:"1,640 *",split:"1,500 in · 140 out"});
 assert.equal(G.measured({...usage,priced:0}).cost,"—");
 assert.equal(G.measured({...usage,units:2,nano_usd:12}).cost,"<$0.0001");
+
+// GitHub success and a discovered link alone cannot override the resolved verdict.
+for (const title of ["Partially delivered", "Delivery unconfirmed", "User input required", "No eligible feedback"]) {
+  const view = G.derive(manifest, {
+    status: "completed", conclusion: "success", draft: "observed", result: { title },
+    events: [event("edit", "active", "late", 100)],
+  });
+  assert.equal(view.outcomeTitle, title);
+  assert.equal(view.live, false);
+  assert.equal(view.byId.get("edit").state, "stopped");
+}
+assert.equal(G.derive(manifest, { status: "completed", conclusion: "success" }).outcomeTitle, "Outcome unconfirmed");
+
+// Activity is independent of display stage, ownership and replay.
+const ops = ["success","success","success","failed","refused"].map((state,i)=>({
+  ...event("context","active","replace_in_file sample: Replaced lines 1-2",i),
+  activity:{state, actor:"swarm/manager", operation:"replace_in_file",id:String(i)}
+}));
+const observed = G.derive(manifest,{mode:"swarm",events:[...ops,...ops],net:{files:0}});
+assert.equal(observed.edits,3);
+assert.equal(observed.tools.length,5);
+assert.equal(G.derive(manifest,{events:ops.slice(0,3).map(({activity,...e})=>e)}).edits,3);
+for (const action of ["verify","decline","clarify","answer","implement"]) {
+  const t = {key:"abc",action};
+  assert.equal(G.disposition(t,{}),action+(action==="clarify"?" · unresolved":"")+" · reply unconfirmed");
+  const result = {expected:{abc:{pending:true}},effects:{abc:{state:"confirmed"}}};
+  assert.equal(G.disposition(t,result),action+" · unresolved · reply published");
+}
+const {batches} = await import("../runner/batches.mjs");
+const headers = [];
+const relay = batches(async (n,b) => {
+  headers.push(JSON.parse(b.toString().split("\n")[0]));
+  if (n===1) throw Error("ack lost");
+});
+const bytes = Buffer.from("{}\n{}\n");
+await relay.flush(bytes);
+assert.equal(relay.confirmed,0);
+await relay.flush(bytes);
+assert.deepEqual(headers[0],headers[1]);
+await relay.flush(bytes,true);
+assert.deepEqual(headers[2],{first:3,count:0,final:true});
+assert.equal(relay.confirmed,2);
+assert.equal(relay.closed,true);

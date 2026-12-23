@@ -14,7 +14,7 @@ from goose.runner.progress import text_error
 from goose.runner.publish import GOOSE, Refusal
 
 EVIDENCE = {"README.rst": "Locale names are normalized."}
-SETTINGS = {"edit": ["README.rst"], "focused": [], "full": []}
+SETTINGS = {"edit": ["README.rst"], "focused": [], "full": [["check"]]}
 OK = {"status": "ok", "paths": ["README.rst"], "points": ["Document locale normalization.", "Missing locale."]}
 
 

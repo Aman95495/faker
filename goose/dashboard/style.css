@@ -179,6 +179,9 @@ a:hover,
   flex-wrap: wrap;
 }
 #notice:not(:empty) {
+  max-height: 25vh;
+  overflow-y: auto;
+  flex-shrink: 0;
   padding: 10px 3vw;
   display: flex;
   flex-wrap: wrap;

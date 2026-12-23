@@ -1,3 +1,4 @@
+import json
 import unittest
 
 from unittest.mock import Mock, patch
@@ -39,7 +40,13 @@ class ReviewRoundTests(unittest.TestCase):
     def test_mixed_feedback_and_passed_diff(self, work):
         self.agent.side_effect = [
             dict(self.ok, intents=["question"]),
-            dict(self.ok, status="revise", intents=["suggestion", "change"]),
+            dict(
+                self.ok,
+                status="revise",
+                intents=["suggestion"],
+                action="implement",
+                assessment="Clearer naming avoids ambiguity.",
+            ),
             self.plan("C1"),
             self.ok,
             dict(self.ok, points=["The revised example now explains why."]),
@@ -124,6 +131,31 @@ class ReviewRoundTests(unittest.TestCase):
         self.assertIsNone(result["candidate"])
         self.assertEqual(result["answers"]["one"], "Which default should remain?")
         self.assertEqual(len(result["outstanding"]), 2)
+
+    def test_requested_change_can_be_declined_and_uncertainty_stops_writes(self):
+        self.agent.side_effect = [
+            dict(
+                self.ok,
+                intents=["change", "suggestion"],
+                action="decline",
+                confidence="high",
+                assessment="Caching here would retain stale data.",
+                points=["The caller already caches."],
+            ),
+            dict(self.ok, intents=["question"], action="answer", confidence="low"),
+        ]
+        with patch("goose.runner.review.emit") as emit:
+            result = self.run_round()
+        rows = [json.loads(c.args[3][0][1]) for c in emit.call_args_list if c.args[2] == "Feedback assessed"]
+        self.assertEqual([row["action"] for row in rows], ["decline", "clarify"])
+        self.assertEqual(rows[0]["points"], ["The caller already caches."])
+        self.assertIn("stale data", rows[0]["assessment"])
+        self.assertEqual(rows[1]["confidence"], "low")
+        self.assertIsNone(result["candidate"])
+        self.assertIn("stale data", result["answers"]["one"])
+        self.assertEqual(result["outstanding"], ["two"])
+        self.checks.workspace.assert_not_called()
+        self.checks.assert_not_called()
 
     def test_verification_without_edit(self):
         self.agent.side_effect = [dict(self.ok, intents=["verify"]), dict(self.ok, intents=["disagree"]), self.ok]

@@ -9,6 +9,7 @@ Run by a harness as: python3 -B goose/runner/tools.py '<json settings>'
 import difflib
 import fnmatch
 import json
+import uuid
 import os
 import re
 import sys
@@ -21,10 +22,11 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from goose.runner.pipeline import MalformedObservations, run_check, syntax_check  # noqa: E402
-from goose.runner.progress import SECRET, emit, safe_text  # noqa: E402
+from goose.runner.progress import SECRET, emit, readable_path, safe_text  # noqa: E402
 from goose.runner.publish import MAX_FILE, MAX_FILES, allowed_path, config, matches  # noqa: E402
 
 NAMES = ("list_files", "search", "read_file", "replace_in_file", "create_file", "delete_file", "run_tests")
+READ_TOOLS = ("list_files", "search", "read_file")
 MAX_TEST_RUNS = 6
 # ponytail: a fixed gap between tool replies keeps one agent session under free-tier request limits (about 15/min).
 PACE_SECONDS = 4
@@ -106,8 +108,12 @@ class Workspace:
         self.root = Path(settings["root"]).resolve()
         self.state = Path(settings["state"])
         self.stage = settings["stage"]
+        self.actor = settings.get("actor") or settings.get("owner") or self.stage
         self.image = settings["image"]
+        self.read_only = settings.get("read_only", False)
+        self.permitted = set(settings.get("tools", READ_TOOLS if self.read_only else NAMES))
         self.project = config()
+        self.scope = self.project.get("read")
         self.owner = settings.get("owner")
         self.readable = set(settings.get("read", []))
         self.restricted = "write" in settings
@@ -117,6 +123,7 @@ class Workspace:
 
             self.test_paths = configuration()["test_paths"]
         saved = json.loads(self.state.read_text()) if self.state.exists() else {}
+        self.opened = saved.get("opened", [])
         self.changed = saved.get("changed", [])
         self.created = saved.get("created", [])
         self.actions = saved.get("actions", [])[-200:]
@@ -128,6 +135,8 @@ class Workspace:
         parts = path.split("/")
         if any(part in ("", ".", "..") or part.startswith(".") for part in parts):
             raise ToolError(f"{path} is not available: hidden or relative path parts are not allowed.")
+        if not readable_path(path) or (self.scope and not matches(path, self.scope)):
+            raise ToolError("Protected path is not available.")
         if self.owner and path not in self.readable | self.assigned:
             raise ToolError("Outside the assigned read set.")
         target = self.root / path
@@ -145,6 +154,8 @@ class Workspace:
             text = target.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             raise ToolError(f"{path} is not a UTF-8 text file.") from None
+        if "\0" in text:
+            raise ToolError("Binary files cannot be read.")
         if SECRET.search(text):
             raise ToolError(f"{path} appears to contain credentials and is not shown.")
         return text
@@ -152,11 +163,18 @@ class Workspace:
     def files(self):
         for path in sorted(self.root.rglob("*")):
             relative = path.relative_to(self.root).as_posix()
-            if path.is_file() and not any(part.startswith(".") for part in relative.split("/")):
+            if (
+                path.is_file()
+                and not path.is_symlink()
+                and readable_path(relative)
+                and (not self.scope or matches(relative, self.scope))
+            ):
                 if not self.owner or relative in self.readable | self.assigned:
                     yield relative
 
     def writable(self, path):
+        if self.read_only:
+            raise ToolError("Read-only stage.")
         if not allowed_path(path) or not matches(path, self.project["edit"]):
             raise ToolError(f"{path} is outside the edit scope {self.project['edit']} or is a protected file.")
         if self.owner:
@@ -187,7 +205,12 @@ class Workspace:
         return "Syntax check passed." if path.endswith(".py") else ""
 
     def persist(self):
-        state = {"changed": self.changed, "created": self.created, "actions": self.actions[-200:]}
+        state = {
+            "opened": self.opened,
+            "changed": self.changed,
+            "created": self.created,
+            "actions": self.actions[-200:],
+        }
         self.state.write_text(json.dumps(state))
 
     def list_files(self, pattern):
@@ -213,6 +236,8 @@ class Workspace:
 
     def read_file(self, path, start_line=1):
         lines = self.text(path).splitlines(keepends=True)
+        if path not in self.opened:
+            self.opened.append(path)
         start = max(1, int(start_line))
         chunk = lines[start - 1 : start - 1 + 300]
         tail = (
@@ -267,6 +292,8 @@ class Workspace:
         return f"Deleted {path}."
 
     def run_tests(self, paths=None):
+        if self.read_only:
+            raise ToolError("Read-only stage.")
         if self.owner:
             raise ToolError("Only the runner can execute checks on integrated work.")
         if self.test_runs >= MAX_TEST_RUNS:
@@ -279,7 +306,7 @@ class Workspace:
                 raise ToolError("paths must be a list of at most 10 test files.")
             for item in paths:
                 file, _, node = str(item).partition("::")
-                if file.startswith("-") or node and not re.fullmatch(r"[\w\[\].:-]{1,200}", node):
+                if file.startswith(("-", "@")) or node and not re.fullmatch(r"[\w\[\].:-]{1,200}", node):
                     raise ToolError(f"{item} is not a test file or file::test_name.")
                 self.text(file)  # must be a readable file in the workspace
             commands = [self.project["targeted"] + list(paths)]
@@ -295,13 +322,28 @@ class Workspace:
         return "\n".join(report)
 
     def call(self, name, arguments):
+        if not isinstance(name, str) or name not in self.permitted:
+            raise ToolError("Tool not granted to this stage.")
+        if self.read_only and name not in READ_TOOLS:
+            raise ToolError("Read-only stage.")
         if name not in NAMES:
             raise ToolError(f"Unknown tool {name}.")
         if not isinstance(arguments, dict):
             raise ToolError("Arguments must be an object.")
         try:
+            shape = next(tool["inputSchema"] for tool in TOOLS if tool["name"] == name)
+            for key, value in arguments.items():
+                kind = shape["properties"][key]["type"]
+                if type(value) is not {"integer": int, "string": str, "array": list}[kind]:
+                    raise ToolError("Invalid tool argument type.")
+                if isinstance(value, list) and not all(isinstance(x, str) for x in value):
+                    raise ToolError("Invalid path list.")
+            if arguments.get("start_line", 1) < 1:
+                raise ToolError("Line numbers start at one.")
+            if name in ("list_files", "search") and any(len(value) > 1000 for value in arguments.values()):
+                raise ToolError("Search arguments exceed the supported length.")
             return getattr(self, name)(**arguments)
-        except TypeError:
+        except (TypeError, KeyError):
             raise ToolError(f"Invalid arguments for {name}. See its input schema.") from None
 
 
@@ -324,8 +366,15 @@ def refusal_reason(message):
 
 
 def summary(name, arguments, result, failed):
-    target = arguments.get("path") or arguments.get("pattern") or arguments.get("text") or ""
-    outcome = refusal_reason(result) if failed else result.splitlines()[0][:160] if result else "done"
+    if failed:
+        verb = name if name in NAMES else "tool"
+        return f"{verb} : {refusal_reason(result)}"
+    target = arguments.get("path") or ""
+    if name in READ_TOOLS:
+        location = arguments.get("path") if name == "read_file" else ""
+        location = location if readable_path(location) else ""
+        return safe_text(f"{name} {location}: {'refused' if failed else 'ok'}", 250)
+    outcome = result.splitlines()[0][:160] if result else "done"
     if name == "run_tests" and not failed:
         outcome = ", ".join(
             line.split(" (")[0] + ": " + line.rsplit(": ", 1)[-1]
@@ -346,30 +395,55 @@ def serve(workspace, stdin, stdout):
             continue  # notifications need no reply
         method, params = message.get("method"), message.get("params") or {}
         reply = {"jsonrpc": "2.0", "id": message["id"]}
-        if method == "initialize":
+        if not isinstance(params, dict):
+            reply["error"] = {"code": -32602, "message": "Expected an object."}
+        elif method == "initialize":
             reply["result"] = {
                 "protocolVersion": params.get("protocolVersion", "2025-06-18"),
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "goose-workspace", "version": "1"},
             }
         elif method == "tools/list":
-            reply["result"] = {"tools": [t for t in TOOLS if not workspace.owner or t["name"] != "run_tests"]}
+            reply["result"] = {
+                "tools": [
+                    t
+                    for t in TOOLS
+                    if t["name"] in workspace.permitted
+                    and (not workspace.read_only or t["name"] in READ_TOOLS)
+                    and (not workspace.owner or t["name"] != "run_tests")
+                ]
+            }
         elif method == "ping":
             reply["result"] = {}
         elif method == "tools/call":
-            name, arguments = params.get("name"), params.get("arguments") or {}
+            name, arguments = params.get("name"), params.get("arguments", {})
+            if not isinstance(name, str) or name not in NAMES:
+                name = "unknown"
             time.sleep(max(0.0, last + PACE_SECONDS - time.monotonic()))
             try:
+                state = "success"
+                operation = name
+                if name == "create_file" and isinstance(arguments, dict) and arguments.get("path") in workspace.created:
+                    operation = "replace_in_file"
                 result, failed = workspace.call(name, arguments), False
             except ToolError as error:
+                state = "failed" if str(error).startswith("old occurs") else "refused"
                 result, failed = str(error), True
             except Exception as error:  # a tool bug or check failure must not kill the session
+                state = "failed"
                 result, failed = f"{name} failed: {safe_text(error, 300)}", True
             last = time.monotonic()
             note = summary(name, arguments if isinstance(arguments, dict) else {}, result, failed)
             workspace.actions.append(note)
             workspace.persist()
-            emit(workspace.stage, "active", note)
+            emit(
+                workspace.stage,
+                "active",
+                note,
+                activity=dict(
+                    id=uuid.uuid4().hex, actor=workspace.actor, operation=operation if not failed else name, state=state
+                ),
+            )
             reply["result"] = {"content": [{"type": "text", "text": safe_text(result, 60_000)}], "isError": failed}
         else:
             reply["error"] = {"code": -32601, "message": f"Unknown method {method}"}

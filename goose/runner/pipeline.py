@@ -11,12 +11,13 @@ import sys
 import tarfile
 import tempfile
 import threading
+import time
 import uuid
 import warnings
 
 from pathlib import Path
 
-from goose.runner import contracts
+from goose.runner import contracts, progress, outcome as reporting
 from goose.runner.agents import (
     HANDOFF_CONTRACT,
     OUTPUT_LIMIT,
@@ -35,6 +36,7 @@ from goose.runner.progress import (
     bounded,
     emit,
     log,
+    readable_path,
     safe_text,
     text_error,
 )
@@ -43,12 +45,48 @@ from goose.runner.publish import (
     SECRET,
     BaseTree,
     Refusal,
+    candidate_id,
+    check_names,
     config,
     git,
+    matches,
     result_manifest,
 )
 
-CHECKPOINT_VERSION = 2
+CHECKPOINT_VERSION = 4
+
+
+def policy_id():
+    """Any control, prompt, model selection or configuration change invalidates prior decisions."""
+    digest = hashlib.sha256(os.environ.get("GOOSE_PRIVATE_AGENT", "").encode())
+    for pattern in ("*.yml", "prompts/*/*.md", "runner/*.py", "install/goose.yml"):
+        for path in sorted(GOOSE.glob(pattern)):
+            digest.update(str(path.relative_to(GOOSE)).encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()
+
+
+def resume_input(saved, answer):
+    answers = list(saved.get("clarifications", []))
+    if answer:
+        if len(answers) >= 5:
+            raise Refusal("Five answers already recorded. Consolidate the constraints in a new task.")
+        answers.append(answer)
+    if saved and (answer or saved.get("version") == 2 or saved.get("policy") != policy_id()):
+        log("stage", "Guidance or policy changed. Prior decisions require fresh investigation.")
+        saved = {k: saved[k] for k in ("task", "mode", "base") if k in saved}
+    return dict(saved, clarifications=answers)
+
+
+def terminal(outcome):
+    if "clarification" in outcome:
+        return "requires_human_input"
+    if outcome in ("tests_failing", "no reviewed candidate after three attempts"):
+        return "needs_repair"
+    if outcome == "passed":
+        return "completed_with_limitations"
+    if outcome in ("failed", "cancelled", "completed"):
+        return outcome
+    return "blocked"
 
 
 def related_sources(tree, focused, ranked):
@@ -69,7 +107,7 @@ def related_sources(tree, focused, ranked):
     return targets + [p for p in ranked if p in referenced][:3]
 
 
-def context(tree, task, settings):
+def context(tree, task, settings, *, on_demand=False):
     # Rank explicit API names, quoted symbols, acronyms and dotted identifiers above generic prose.
     tokens = re.findall(r"[A-Za-z][A-Za-z_0-9]{2,}", task)
     named = {token.lower() for token in tokens if "_" in token or any(c.isupper() for c in token[1:])}
@@ -125,7 +163,6 @@ def context(tree, task, settings):
             scores[path] = (
                 scores.get(path, 0) + weight + (4 if len(term) >= 4 and term in Path(path).stem.lower() else 0)
             )
-    from goose.runner.publish import matches
 
     focused = [
         arg
@@ -139,11 +176,16 @@ def context(tree, task, settings):
     )
     evidence = {}
     for path in paths[:16]:
+        if not readable_path(path) or (settings.get("read") and not matches(path, settings["read"])):
+            continue
         try:
             text = tree.text(path)
         except Refusal:
             continue
         if not text or SECRET.search(text):
+            continue
+        if on_demand and (path not in settings["context"] or Path(path).suffix.lower() not in (".md", ".rst", ".txt")):
+            evidence[path] = ""
             continue
         lines = text.splitlines()
         indexes = [i for i, line in enumerate(lines) if any(term in line.lower() for term in terms)]
@@ -161,7 +203,7 @@ def context(tree, task, settings):
         for match in indexes[:5]:
             selected.update(range(max(0, match - 3), min(len(lines), match + 10)))
         evidence[path] = "\n".join(f"{i + 1}: {lines[i][:240]}" for i in sorted(selected))[:4500]
-    if not evidence:
+    if not evidence and not on_demand:
         raise Refusal("No usable tracked project context. Set context/search in project.yml.")
     return evidence, terms
 
@@ -356,9 +398,16 @@ class AgentWorkspace:
         self.state = root.with_name(root.name + "-state.json")
         snapshot(tree, root)
 
-    def tool_server(self, stage):
+    def opened(self):
+        return json.loads(self.state.read_text()).get("opened", []) if self.state.exists() else []
+
+    def tool_server(self, stage, *, read_only=False):
         settings = {"root": str(self.root), "state": str(self.state), "stage": stage, "image": self.image}
+        settings["actor"] = getattr(self, "owner", None) or progress.last_role or stage
         settings["events"] = os.environ.get("GOOSE_EVENTS", "")
+        settings["read_only"] = read_only
+        if read_only or hasattr(self, "tools"):
+            settings["tools"] = getattr(self, "tools", ["list_files", "search", "read_file"])
         if hasattr(self, "write") and not hasattr(self, "owner"):
             settings["write"] = self.write
         if hasattr(self, "owner"):
@@ -432,7 +481,7 @@ class Checks:
             "/bin/sh",
             self.image,
             "-c",
-            "sleep 600",
+            "sleep 2700",
         )
         docker("start", self.container)
         for index, command in enumerate(self.settings["setup"], 1):
@@ -448,6 +497,22 @@ class Checks:
             if self.container or self.local_image:
                 self.close()
             self.prepare()
+
+    def reader(self, files=None):
+        # A candidate snapshot, never the writer's mutable checkout or its action history.
+        space = AgentWorkspace(self.tree, self.temp / f"reader-{uuid.uuid4().hex}", "")
+        for path, value in (files or {}).items():
+            target = space.root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if value is None:
+                target.unlink()
+            else:
+                target.write_bytes(value.encode())
+        return space
+
+    def operator(self):
+        """The autonomous manager gets project-scoped tools, never publication credentials."""
+        return self.workspace()
 
     def workspace(self):
         self.ensure()
@@ -491,6 +556,18 @@ class Checks:
                 results[label] = status
                 if status == "failed":
                     diagnostics[label] = failure_excerpt(tail)
+        if self.settings.get("controls"):
+            from goose.runner.swarm import configuration, owner
+
+            patterns = configuration()["test_paths"]
+            production = {p: v for p, v in files.items() if owner(p, patterns) != "tester"}
+            preserved = self.candidate_tree(production, "controls")
+            for i, command in enumerate(self.settings["controls"], 1):
+                label = f"controls {i}"
+                status, tail = self.check(preserved, command, label)
+                results[label] = status
+                if status == "failed":
+                    diagnostics[label] = failure_excerpt(tail)
         for path, value in files.items():
             target = source / path
             actual = target.read_bytes() if target.exists() else None
@@ -502,9 +579,26 @@ class Checks:
         return run_check(self.image, source, command, label)
 
 
-def model_stage(display, stage, packet, ask, validate, workspace=None):
+def model_stage(display, stage, packet, ask, validate, workspace=None, *, reader=None):
+    progress.last_role = stage
+    limits = next((s for s in FLOW["plan"] if s["id"] == stage), {})
+    limits = FLOW.get("execution", {}).get(stage, limits)
+    if workspace and "tools" in limits:
+        workspace.tools = limits["tools"]
+    elif isinstance(workspace, AgentWorkspace) and hasattr(workspace, "tools"):
+        del workspace.tools
+    deadline = time.monotonic() + limits.get("timeout", 1100 if workspace else 480)
+    if isinstance(ask, Agent):
+        deadline = min(deadline, ask.run_deadline)
+        ask.deadline = deadline
+        ask.limits = limits
+    if reader is not None and "tools" in limits:
+        if not limits["tools"]:
+            reader = None
+        else:
+            reader.tools = limits["tools"]
     instructions = contracts.prompt(stage).read_text(encoding="utf-8")
-    contract = SESSION_CONTRACT if workspace else HANDOFF_CONTRACT
+    contract = SESSION_CONTRACT if workspace and stage != "swarm/manager" else HANDOFF_CONTRACT
     request = packet["task"] + "".join(f"\n\nClarification: {text}" for text in packet.get("clarifications", []))
     guidance = instructions + "\n" + contracts.rule(stage, packet["handoffs"])
     contract += contracts.shape(stage, packet["handoffs"], packet.get("available", ()))
@@ -519,7 +613,7 @@ def model_stage(display, stage, packet, ask, validate, workspace=None):
     ]
     if stage == PLAN_STAGES[0]:
         details.append(
-            ("Repository excerpts", "\n\n".join(f"{path}\n{text}" for path, text in packet["evidence"].items()))
+            ("Repository excerpts", "\n\n".join(f"{path}\n{text}" for path, text in packet["evidence"].items() if text))
         )
     if packet.get("pending"):
         details.append(("Pending files", "\n".join(packet["pending"])))
@@ -553,16 +647,39 @@ def model_stage(display, stage, packet, ask, validate, workspace=None):
         if workspace:
             # A retried or repair session starts fresh: tell it what earlier sessions left in the files.
             request = dict(request, workspace_state=workspace.summary())
+            request["revision"] = str(getattr(getattr(workspace, "tree", None), "sha", ""))
             result = ask(stage, request, workspace=workspace.tool_server(display))
+            if stage == "swarm/manager":
+                for path in workspace.opened():
+                    packet["evidence"].setdefault(path, "")
+        elif reader is not None:
+            request["revision"] = str(reader.tree.sha)
+            result = ask(stage, request, workspace=reader.tool_server(display, read_only=True))
+            if isinstance(reader, AgentWorkspace):
+                for path in reader.opened():
+                    if readable_path(path):
+                        packet["evidence"].setdefault(path, "")
         else:
             result = ask(stage, request)
+        if time.monotonic() >= deadline:
+            raise TransientError("Stage response arrived after deadline.")
         return validate(contracts.resolve_refs(result, refs))
 
     try:
         # The free tier often answers 503 or 429 for a minute or two; model calls get two waits.
-        return bounded(display, invoke, transient=2)
+        result = bounded(
+            display,
+            invoke,
+            transient=limits.get("retries", 2),
+            deadline=deadline,
+            agent=ask if isinstance(ask, Agent) else None,
+        )
+        if stage.startswith("swarm/"):
+            state = "interrupted" if result.get("error") else result.get("status", "unknown")
+            emit(display, "active", f"{stage} returned {state} · awaiting independent checks")
+        return result
     except (Refusal, InvalidAnswer, TransientError) as error:
-        emit(display, "failed", str(error))
+        emit(display, "failed", f"{stage}: {error}")
         raise
 
 
@@ -604,7 +721,7 @@ def planning_reply(stage, result, handoffs, evidence, edit, tree):
     return contracts.validate(stage, data, handoffs, evidence, edit)
 
 
-def restore(saved, evidence, edit, tree=None):
+def restore(saved, evidence, edit, tree=None, settings=None):
     """Return the still-valid planning prefix and earlier edit feedback from a checkpoint.
 
     Checkpoints never hold candidate files (artifacts are visible to repository readers), so a resumed run edits from its own base.
@@ -613,6 +730,9 @@ def restore(saved, evidence, edit, tree=None):
     handoffs = {}
     saved_handoffs = saved.get("handoffs")
     for stage in PLAN_STAGES:
+        spec = next((s for s in FLOW["plan"] if s["id"] == stage), {})
+        if spec.get("when") and handoffs.get(FLOW["files_from"], {}).get("kind") != spec["when"]:
+            continue
         result = saved_handoffs.get(stage) if isinstance(saved_handoffs, dict) else None
         if not isinstance(result, dict) or result.get("status") != "ok":
             break
@@ -623,22 +743,30 @@ def restore(saved, evidence, edit, tree=None):
             handoffs[stage] = planning_reply(stage, result, handoffs, evidence, edit, tree)
         except InvalidAnswer:
             break
-    if len(handoffs) < len(PLAN_STAGES):
-        return handoffs, [], {}
+    else:
+        return restored_feedback(saved, handoffs, settings)
+    return handoffs, [], {}
+
+
+def restored_feedback(saved, handoffs, settings=None):
+    names = check_names(config() if settings is None else settings)
     feedback, failures = saved.get("feedback"), saved.get("failures")
     if feedback != [] and (observations_error(feedback) or SECRET.search(json.dumps(feedback))):
+        log("stage", "Rejected invalid checkpoint feedback.")
         feedback = []
     if not (
         isinstance(failures, dict)
-        and len(failures) <= 16
+        and len(failures) <= len(names)
         and all(
-            re.fullmatch(r"(?:focused|full) [1-8]", str(label))
+            label in names
             and isinstance(text, str)
             and len(text) <= FAILURE_CHARS
-            and not SECRET.search(text)
+            and safe_text(text, FAILURE_CHARS) == text
             for label, text in failures.items()
         )
     ):
+        if failures:
+            log("stage", "Rejected unsafe or unconfigured checkpoint diagnostics.")
         failures = {}
     return handoffs, feedback, failures
 
@@ -651,26 +779,48 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
     try:
         clarifications = saved.get("clarifications", [])
         query = "\n".join([task, *clarifications])
-        evidence, terms = context(tree, query, settings)
+        single = state.get("mode") != "swarm"
+        evidence, terms = context(tree, query, settings, on_demand=True)
     except (OSError, Refusal) as error:
         emit(PLAN_STAGES[0], "failed", str(error))
         raise
     evidence.update(state.get("review_evidence", {}))
     if tree is not None:
         state["base"] = tree.sha
-        if saved.get("handoffs") and saved.get("base") != tree.sha:
+        if saved.get("base") != tree.sha and (saved.get("handoffs") or saved.get("attempts") or saved.get("messages")):
             log("stage", "Checkpoint base changed or is unknown. Rebuilding the plan.")
             saved = {"clarifications": saved.get("clarifications", [])}
     if saved.get("outcome") in ("edit needs clarification", "change review needs_clarification"):
         log("stage", "Implementation exposed an unresolved decision. Rebuilding the plan.")
         saved = {"clarifications": clarifications}
-    handoffs, feedback, failures = restore(saved, evidence, settings["edit"], tree)
+    if single and tree is not None and saved.get("base") == tree.sha:
+        for record in saved.get("handoffs", {}).values() if isinstance(saved.get("handoffs"), dict) else ():
+            if not isinstance(record, dict):
+                continue
+            paths = record.get("paths", [])
+            work = record.get("work", [])
+            for path in (paths[:6] if isinstance(paths, list) else []) + (
+                [x.get("path") for x in work[:6] if isinstance(x, dict)] if isinstance(work, list) else []
+            ):
+                if (
+                    readable_path(path)
+                    and path in tree.entries
+                    and (not settings.get("read") or matches(path, settings["read"]))
+                ):
+                    try:
+                        value = tree.text(path)
+                    except Refusal:
+                        continue
+                    if value is not None and not SECRET.search(value):
+                        evidence.setdefault(path, "")
+    handoffs, feedback, failures = restore(saved, evidence, settings["edit"], tree, settings)
     state.update(handoffs=handoffs, feedback=feedback, failures=failures)
     team = None
     if state.get("mode") == "swarm":
         from goose.runner.swarm import Team
 
         team = Team(checks, settings)
+        state["messages"] = team.messages
     packet = {
         "task": task,
         "evidence": evidence,
@@ -679,6 +829,10 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
         "full": settings["full"],
         "handoffs": handoffs,
     }
+    if saved.get("messages") and not single:
+        packet["previous_investigations_untrusted"] = saved["messages"]
+    if saved.get("base") == state.get("base") and saved.get("attempts"):
+        packet["previous_attempts_on_discarded_files"] = saved["attempts"]
     if saved.get("clarifications"):
         packet["clarifications"] = saved["clarifications"]
     if team:
@@ -686,10 +840,17 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
         decision = team.plan(packet, ask)
         finish_handoff(PLAN_STAGES[0], decision)
         if decision["status"] != "ok":
+            if decision["status"] == "needs_clarification":
+                state.update(question=" ".join(decision["points"]), origin=progress.last_role or "swarm/manager")
             state["unsafe"] = decision["status"] == "unsafe"
             return None, "manager " + decision["status"]
         return implement(tree, settings, packet, ask, checks, state, team)
+    reader = checks.reader()
     for stage in PLAN_STAGES:
+        spec = next((s for s in FLOW["plan"] if s["id"] == stage), {})
+        if spec.get("when") and handoffs[FLOW["files_from"]]["kind"] != spec["when"]:
+            emit(stage, "skipped", "Condition did not match task kind")
+            continue
         if stage in handoffs:
             emit(
                 stage,
@@ -699,22 +860,39 @@ def pipeline(tree, settings, task, ask, checks, saved=None, state=None):
             )
             log("stage", f"{stage} restored")
             continue
-        request = dict(packet, handoffs=handoffs.copy(), requirements=contracts.criteria(handoffs))
+        selected = {k: handoffs[k] for k in spec.get("inputs", handoffs) if k in handoffs}
+        request = dict(packet, handoffs=selected, requirements=contracts.criteria(selected))
+        reader.tools = spec.get("tools", ["list_files", "search", "read_file"])
         result = model_stage(
             stage,
             stage,
             request,
             ask,
             lambda reply: planning_reply(stage, reply, handoffs, evidence, settings["edit"], tree),
+            reader=reader,
         )
         finish_handoff(stage, result)
         log("stage", f"{stage} {result['status']}")
         if result["status"] != "ok":
+            if result["status"] == "needs_clarification":
+                state["question"] = " ".join(result["points"])
             state["unsafe"] = result["status"] == "unsafe"
             return None, f"plan {result['status']}"
         handoffs[stage] = result
     packet["requirements"] = contracts.criteria(handoffs)
     return implement(tree, settings, packet, ask, checks, state, team)
+
+
+def validate_checks(settings, results, failures):
+    if (
+        not isinstance(results, dict)
+        or not isinstance(failures, dict)
+        or not results
+        or set(results) != check_names(settings)
+        or any(value not in ("passed", "failed") for value in results.values())
+        or {k for k, v in results.items() if v == "failed"} != set(failures)
+    ):
+        raise Refusal("Incomplete or inconsistent verification results.")
 
 
 def contrast_paths(files, missing, kind, settings, review_round):
@@ -772,6 +950,7 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
         log("attempt", f"{attempt} of 3")
         edit = "edit" if attempt == 1 else "repair"
         edit_step = edit if attempt == 1 else f"repair-{attempt - 1}"
+        emit(edit_step, "active", f"Candidate attempt {attempt} of 3")
         review_step = "change-review" if attempt == 1 else f"change-review-{attempt}"
         verify_step = "verification" if attempt == 1 else f"verification-{attempt}"
         # One workspace for the whole run: each repair session continues from the files the last one left.
@@ -813,6 +992,7 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
             state["question"] = " ".join(reply["points"])
             return None, "edit needs clarification"
         proposed, actions = workspace.collect()
+        emit(edit_step, "active", f"Net candidate files: {len(proposed)}")
         if set(proposed) - set(work):
             raise Refusal("Candidate contains changes outside the approved work plan.")
         try:
@@ -836,6 +1016,7 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
             log("attempt", f"{attempt} invalid: {feedback[0]}")
             continue
         missing = [path for path in work if path not in proposed]
+        state["remaining"] = missing
         contrast = contrast_paths(proposed, missing, plan["kind"], settings, review_round)
         if missing and not contrast:
             files = proposed
@@ -896,6 +1077,16 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
                 verdict["omissions"] = reasons
             return verdict
 
+        digest = candidate_id(tree.sha, files)
+        state.update(changed_paths=sorted(files), digest=digest)
+        state.setdefault("attempts", []).append(dict(digest=digest, attempt=attempt, paths=sorted(files)))
+        prechecked = None
+        if not dedicated and FLOW.get("execution", {}).get("order", ["review"])[0] == "verify" and not contrast:
+            emit(verify_step, "active", "Checking candidate before independent review")
+            prechecked = bounded(verify_step, lambda _: checks(files, attempt))
+            validate_checks(settings, *prechecked)
+            state["attempts"][-1]["checks"] = prechecked[0]
+            emit(verify_step, "failed" if prechecked[1] else "succeeded", "Candidate checks executed")
         review = model_stage(
             review_step,
             "swarm/reviewer" if team and not review_round else prefix + "change-review",
@@ -904,10 +1095,15 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
                 diff=diff,
                 changed_paths=sorted(files),
                 unchanged_plan_paths=missing,
+                candidate_digest=digest,
+                executed_checks=prechecked[0] if prechecked else {},
+                failed_checks=prechecked[1] if prechecked else {},
             ),
             ask,
             assess,
+            reader=checks.reader(files),
         )
+        state["attempts"][-1]["review"] = review
         if team and review["status"] != "unsafe":
             team.send(review_step, "reviewer", "orchestrator", review["points"], review["paths"], attempt)
         finish_handoff(review_step, review)
@@ -921,6 +1117,11 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
             rejected.append(files.copy())
         feedback = review["points"]
         try:
+            if not contrast and plan["kind"] in ("bug", "feature") and settings.get("targeted"):
+                from goose.runner.swarm import configuration, owner
+
+                patterns = configuration()["test_paths"]
+                contrast = [p for p in files if owner(p, patterns) == "tester"]
             if contrast and review["status"] == "ok":
                 before, after = bounded(verify_step, lambda _: checks.contrast(files, contrast))
                 emit(verify_step, "active", f"Changed tests on base: {before}, on candidate: {after}")
@@ -930,14 +1131,36 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
                     ]
                     state["feedback"] = feedback
                     history.append(dict(attempt=attempt, review="invalid", checks={}))
-                    emit(verify_step, "failed", "Insufficient evidence for a smaller patch")
+                    state["attempts"][-1].update(contrast=[before, after], review=review)
+                    emit(verify_step, "failed", "Regression contrast inconclusive or failed")
                     continue
-            results, failures = bounded(verify_step, lambda _: checks(files, attempt))
+            results, failures = prechecked or bounded(verify_step, lambda _: checks(files, attempt))
+            validate_checks(settings, results, failures)
+            state["attempts"][-1].update(
+                review=review,
+                checks=results,
+                contrast="passed" if contrast and review["status"] == "ok" else "unverified",
+            )
         except (Refusal, OSError, TransientError) as error:
             emit(verify_step, "failed", str(error))
             raise
         state.update(feedback=feedback, failures=failures)
-        verification = [("Check results", json.dumps(results, indent=2))]
+        state["remaining"] = missing + list(failures)
+        verification = [
+            ("Check results", json.dumps(results, indent=2)),
+            (
+                "Candidate evidence",
+                json.dumps(
+                    {
+                        "digest": digest,
+                        "revision": tree.sha,
+                        "review": review["status"],
+                        "acceptance": "independent human confirmation required",
+                        "compatibility": "limited to executed controls" if settings.get("controls") else "unverified",
+                    }
+                ),
+            ),
+        ]
         if failures:
             verification.append(("Redacted failed checks", json.dumps(failures, indent=2)))
         emit(
@@ -946,7 +1169,15 @@ def implement(tree, settings, packet, ask, checks, state, team=None, review_roun
             "Project checks failed" if failures else "Project checks passed",
             verification,
         )
-        history.append({"attempt": attempt, "review": review["status"], "checks": results})
+        history.append(
+            {
+                "attempt": attempt,
+                "review": review["status"],
+                "checks": results,
+                "digest": digest,
+                "contrast": state["attempts"][-1]["contrast"],
+            }
+        )
         if review["status"] == "ok" and (not failures or (attempt == 3 and not missing)):
             outcome = "tests_failing" if failures else "passed"
             notes = [
@@ -977,7 +1208,7 @@ def load_checkpoint(path):
     clarifications = data.get("clarifications") if isinstance(data, dict) else None
     if (
         not isinstance(data, dict)
-        or data.get("version") != CHECKPOINT_VERSION
+        or data.get("version") not in (2, 3, CHECKPOINT_VERSION)
         or text_error(data.get("task"))
         or not isinstance(clarifications, list)
         or len(clarifications) > 5
@@ -988,9 +1219,21 @@ def load_checkpoint(path):
 
 
 def save_checkpoint(path, task, clarifications, state, outcome):
-    """Write what a later run may resume from. Only data already shown on the public dashboard is kept."""
+    """Store decisions and candidate provenance. Never include candidate file contents."""
+    if state.get("unsafe"):
+        return
     checkpoint = {
         "version": CHECKPOINT_VERSION,
+        "source": state.get("source"),
+        "origin": state.get("origin") or progress.last_role or progress.last_stage,
+        "policy": policy_id(),
+        "attempts": state.get("attempts", []),
+        "changed_paths": state.get("changed_paths", []),
+        "question": state.get("question", ""),
+        "remaining": state.get("remaining", []),
+        "messages": state.get("messages", []),
+        "terminal": terminal(outcome),
+        "controller": os.getenv("GITHUB_SHA", ""),
         "base": state.get("base"),
         "mode": state.get("mode", "single"),
         "task": task,
@@ -1000,10 +1243,30 @@ def save_checkpoint(path, task, clarifications, state, outcome):
         "failures": state.get("failures", {}),
         "outcome": safe_text(outcome, 200),
     }
-    Path(path).write_text(json.dumps(checkpoint, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+    if "clarification" in outcome and text_error(checkpoint["question"], MAX_ANSWER):
+        log("stage", "Checkpoint withheld because a safe question was unavailable.")
+        return
+    raw = json.dumps(checkpoint, ensure_ascii=False, sort_keys=True)
+    if len(raw.encode()) > 1_000_000 or safe_text(raw, len(raw)) != raw:
+        log("stage", "Checkpoint withheld by size or disclosure policy.")
+        return
+    path = Path(path)
+    pending = path.with_suffix(".partial")
+    pending.write_text(raw, encoding="utf-8")
+    pending.replace(path)
+    return hashlib.sha256(raw.encode()).hexdigest()
 
 
-def main():
+def preserve_stop(report, path, task, clarifications, state, outcome):
+    try:
+        state["source"] = reporting.current()
+        report["checkpoint"] = save_checkpoint(path, task, clarifications, state, outcome) or "withheld"
+    except Exception:
+        report["checkpoint"] = "save_failed"
+        log("stage", "Checkpoint save failed. The original stop still applies.")
+
+
+def main(report=None):
     settings = config()
     if sys.argv[1:] == ["config"]:
         from goose.runner.swarm import configuration
@@ -1021,6 +1284,7 @@ def main():
             "review/repair",
             "review/change-review",
             "review/verify",
+            "swarm/act",
             "swarm/manager",
             "swarm/researcher",
             "swarm/investigate",
@@ -1047,7 +1311,22 @@ def main():
     if resume:
         if task:
             raise Refusal("Use answer rather than a new task when resuming.")
+        binding = os.environ.get("GOOSE_BINDING", "")
+        if not re.fullmatch(r"[1-9][0-9]*-[1-9][0-9]*-[0-9a-f]{64}", binding) or (
+            hashlib.sha256(Path(resume).read_bytes()).hexdigest() != binding.split("-")[-1]
+        ):
+            raise Refusal("Checkpoint changed after validation.")
         saved = load_checkpoint(Path(resume))
+        from goose.runner.recovery import allowance
+
+        parent = saved.get("source", {})
+        if progress.account is not None and parent:
+            progress.account.update(parent_run=int(parent["run"]), parent_attempt=parent["attempt"])
+        emit(
+            PLAN_STAGES[0], "active", f"Resume from {parent.get('run')} attempt {parent.get('attempt')}. " + allowance()
+        )
+        if saved.get("controller") != os.getenv("GITHUB_SHA"):
+            saved["policy"] = ""
         task = saved["task"]
         log("stage", f"resuming after: {safe_text(saved.get('outcome', 'an earlier stop'), 200)}")
     elif reply:
@@ -1056,12 +1335,13 @@ def main():
         raise Refusal(error)
     if reply and (error := text_error(reply, MAX_ANSWER)):
         raise Refusal(error.replace("task text", "answer"))
-    clarifications = saved.get("clarifications", [])[-4:] + ([reply] if reply else [])
-    saved["clarifications"] = clarifications
+    saved = resume_input(saved, reply)
+    clarifications = saved["clarifications"]
     tree = BaseTree(base)
     mode = saved.get("mode", "single") if resume else os.environ.get("GOOSE_MODE") or "single"
     if mode not in ("single", "swarm"):
         raise Refusal("Unknown workflow mode.")
+    report.update(mode=mode, base=tree.sha)
     emit(PLAN_STAGES[0], "active", "Preparing workflow", [("Execution mode", mode)])
     state, result, outcome = {"mode": mode}, None, "stopped by an error"
     try:
@@ -1075,10 +1355,35 @@ def main():
                 )
             finally:
                 checks.close()
+    except Refusal as error:
+        report["reason"] = "budget" if "budget" in str(error).lower() else "refused"
+        state["unsafe"] = True
+        log("outcome", "blocked")
+        raise
+    except KeyboardInterrupt:
+        outcome = "cancelled"
+        log("outcome", outcome)
+        raise
+    except Exception:
+        outcome = "failed"
+        log("outcome", outcome)
+        raise
     finally:
         # Unsafe stops are not resumable; passed runs need no resume.
-        if outcome != "passed" and not state.get("unsafe"):
-            save_checkpoint(checkpoint, task, clarifications, state, outcome)
+        if result is None and outcome != "passed" and not state.get("unsafe"):
+            preserve_stop(report, checkpoint, task, clarifications, state, outcome)
+    if not result:
+        report["reason"] = (
+            "refused"
+            if state.get("unsafe")
+            else (
+                "clarification"
+                if "clarification" in outcome
+                else "no_change" if outcome == "no change" else "incomplete"
+            )
+        )
+        if state.get("failures"):
+            report["verification"] = "failed"
     digest = ""
     if result is not None:
         result_manifest(result, tree, settings)
@@ -1091,13 +1396,20 @@ def main():
         print(f"tests_failing={'true' if outcome == 'tests_failing' else 'false'}", file=outputs)
     if result is None:
         emit("publish", "skipped", outcome)
-    log("outcome", outcome)
-    if outcome == "no reviewed candidate after three attempts":
+    if result:
+        failed = outcome == "tests_failing"
+        report.update(
+            reason="verification_failed" if failed else "ready",
+            digest=digest,
+            payload=result,
+            verification="failed" if failed else "passed",
+        )
+    if not result:
         raise Refusal(outcome)
 
 
 if __name__ == "__main__":
     try:
-        main()
+        main() if len(sys.argv) == 2 else reporting.run_work(main)
     except (InvalidAnswer, Refusal, TransientError, OSError, ValueError, subprocess.CalledProcessError) as error:
         raise SystemExit(f"Goose error: {error}") from None

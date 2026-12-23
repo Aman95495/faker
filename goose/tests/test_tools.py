@@ -76,6 +76,37 @@ class WorkspaceToolTests(unittest.TestCase):
         except tools.ToolError as error:
             return f"REFUSED: {error}"
 
+    @patch("goose.runner.tools.PACE_SECONDS", 0)
+    def test_real_operations_in_context_include_ownership_and_reversal(self):
+        w = self.workspace
+        w.stage = "context"
+        w.actor = "swarm/manager"
+        events = Path(self.temp.name) / "events"
+        path = "faker/a.py"
+        tasks = [("read_file", dict(path=path))]
+        for old, new in (("x", "a"), ("a", "b"), ("b", "x"), ("absent", "bad")):
+            tasks.append(("replace_in_file", dict(path=path, old="return " + old, new="return " + new)))
+        tasks.extend(
+            [
+                ("create_file", dict(path="faker/new.py", content="pass")),
+                ("delete_file", dict(path="faker/new.py")),
+                ("read_file", dict(path=".git/hidden")),
+            ]
+        )
+        requests = [
+            json.dumps(dict(id=i, method="tools/call", params=dict(name=n, arguments=a)))
+            for i, (n, a) in enumerate(tasks)
+        ]
+        with patch.dict(os.environ, GOOSE_EVENTS=str(events)):
+            tools.serve(w, requests, io.StringIO())
+        rows = [json.loads(line)["activity"] for line in events.read_text().splitlines()]
+        self.assertEqual(len({r["id"] for r in rows}), 8)
+        self.assertEqual({r["actor"] for r in rows}, {"swarm/manager"})
+        self.assertEqual([r["state"] for r in rows], ["success"] * 4 + ["failed", "success", "success", "refused"])
+        self.assertNotIn(".git/hidden", events.read_text())
+        self.assertEqual((w.root / path).read_text(), SOURCE)
+        self.assertFalse((w.root / "faker/new.py").exists())
+
     def test_refuses_symlink_to_another_file_inside_workspace(self):
         root = self.workspace.root
         (root / "faker/alias.py").symlink_to(root / "setup.py")
@@ -140,6 +171,23 @@ class WorkspaceToolTests(unittest.TestCase):
         self.assertEqual(check.call_args.args[2], ["python", "-m", "pytest", "faker/a.py::test_f"])
         self.assertEqual(check.call_count, 1)
 
+    @patch.object(tools, "PACE_SECONDS", 0)
+    def test_denied_path_never_reaches_event_or_saved_actions(self):
+        events = Path(self.temp.name) / "events"
+        marker = "ungranted-123.py"
+        self.workspace.scope = ["faker/**/*.py"]
+        for reader in (True, False):
+            self.workspace.read_only = reader
+            for name in ("read_file", "create_file"):
+                request = dict(id=1, method="tools/call", params=dict(name=name, arguments=dict(path=marker)))
+                out = io.StringIO()
+                with patch.dict(os.environ, GOOSE_EVENTS=str(events)):
+                    tools.serve(self.workspace, io.StringIO(json.dumps(request) + "\n"), out)
+                self.assertTrue(json.loads(out.getvalue())["result"]["isError"])
+                for trace in (events.read_text(), self.workspace.state.read_text(), str(self.workspace.actions)):
+                    self.assertNotIn(marker, trace)
+                    self.assertIn("refused", trace)
+
     def test_mcp_stdio_handshake_and_call(self):
         settings = {"root": str(self.workspace.root), "state": str(self.workspace.state), "stage": "edit", "image": "i"}
         messages = [
@@ -174,7 +222,7 @@ class FakeWorkspace:
     def __init__(self, outcomes):
         self.outcomes = outcomes
 
-    def tool_server(self, stage):
+    def tool_server(self, stage, *, read_only=False):
         return ["python3", "tools.py", stage]
 
     def summary(self):
@@ -271,12 +319,12 @@ class SessionLoopTests(unittest.TestCase):
         (result, outcome), checks = self.run_pipeline(
             ask,
             [bad, bad.copy(), fixed],
-            [({"focused": "failed"}, {"focused": "assertion failed"}), ({"focused": "passed"}, {})],
+            [({"focused 1": "failed"}, {"focused 1": "assertion failed"}), ({"focused 1": "passed"}, {})],
         )
         last = ask.call_args_list[-2].args[1]
         self.assertIn("Apply a correction", last["review"][0])
         self.assertNotIn("untrusted text", str(last))
-        self.assertEqual(last["failed_checks"], {"focused": "assertion failed"})
+        self.assertEqual(last["failed_checks"], {"focused 1": "assertion failed"})
         self.assertEqual((outcome, checks.call_count, result["files"]), ("passed", 2, fixed))
 
     def test_refusals_show_categories_without_echoing_text(self):

@@ -62,6 +62,9 @@ class Team:
         self.workspaces = {}
         self.grants = {}
         self.messages = []
+        self.direct = None
+        self.submitted = False
+        self.delegations = 0
         self.deadline = time.monotonic() + 45 * 60
 
     def send(self, stage, sender, recipient, points, paths, attempt):
@@ -85,6 +88,8 @@ class Team:
         return self.workspaces[role]
 
     def integrated(self):
+        if self.direct is not None:
+            return self.direct.collect()
         files, actions = {}, []
         for role, space in self.workspaces.items():
             changed, history = space.collect()
@@ -114,20 +119,32 @@ class Team:
 
         display = PLAN_STAGES[0]
         evidence = packet["evidence"]
+        manager = self.checks.operator()
         for turn in range(self.config["max_delegations"] + 1):
             self.budget()
             available = self.config["specialists"].copy() if turn < self.config["max_delegations"] else []
-            if turn:
-                available.append("plan")
+            available.extend(["submit", "self", "plan"])
 
             def choose(reply):
                 if not isinstance(reply, dict) or reply.get("status") != "ok":
                     return handoff(reply, evidence)
                 data = reply.copy()
                 target = data.pop("target", None)
+                if target == "submit":
+                    files, _ = manager.collect()
+                    if not files:
+                        raise MalformedObservations(
+                            "No files to submit. Inspect the workspace or request clarification."
+                        )
+                    self.checks.tree.validate(files, self.settings)
+                    evidence.update(dict.fromkeys((p for p in files if p not in evidence), ""))
+                    data["work"] = [
+                        dict(path=p, action="Review the submitted change", check="Verify against task and controls")
+                        for p in files
+                    ]
                 decision = (
                     contracts.planned(data, evidence, self.settings["edit"], self.checks.tree)
-                    if target == "plan"
+                    if target in ("plan", "self", "submit")
                     else handoff(data, evidence)
                 )
                 if SECRET.search(json.dumps(target, ensure_ascii=False)):
@@ -144,10 +161,20 @@ class Team:
                 memory=self.messages.copy(),
                 remaining=self.config["max_delegations"] - turn,
             )
-            decision = model_stage(display, "swarm/manager", work, ask, choose)
+            decision = model_stage(display, "swarm/manager", work, ask, choose, workspace=manager)
             if decision["status"] != "ok":
                 return decision
             role = decision.pop("target")
+            current, _ = manager.collect()
+            if current and role == "plan":
+                raise Refusal("Cannot switch existing manager edits to disjoint writer workspaces.")
+            if role in ("self", "submit"):
+                packet["handoffs"]["plan"] = decision
+                self.direct = manager
+                self.submitted = role == "submit"
+                self.direct.write = [item["path"] for item in decision["work"]]
+                self.send(display, "orchestrator", "orchestrator", decision["points"], decision["paths"], 0)
+                return decision
             if role == "plan":
                 self.send(display, "orchestrator", "reviewer", decision["points"], decision["paths"], 0)
                 gate = model_stage(
@@ -156,24 +183,83 @@ class Team:
                     dict(packet, handoffs={"proposal": decision}),
                     ask,
                     lambda r: handoff(r, evidence),
+                    reader=self.checks.reader(),
                 )
                 if gate["status"] == "ok":
                     self.send(display, "reviewer", "orchestrator", gate["points"], gate["paths"], 0)
                     packet["handoffs"].update(plan=decision, approval=gate)
                 return gate
             self.send(display, "orchestrator", role, decision["points"], decision["paths"], 0)
+            self.delegations += 1
             selected = {p: evidence[p] for p in decision["paths"]}
             worker = dict(task=" ".join(decision["points"]), evidence=selected, handoffs={}, role=role)
             name = "investigate" if role == "tester" else role
-            report = model_stage(display, "swarm/" + name, worker, ask, lambda r: handoff(r, selected))
+            reader = self.checks.reader(current)
+            reader.owner, reader.read, reader.write = role, list(selected), []
+            report = model_stage(display, "swarm/" + name, worker, ask, lambda r: handoff(r, selected), reader=reader)
             if report["status"] != "ok":
                 return report
             self.send(display, role, "orchestrator", report["points"], report["paths"], 0)
         raise Refusal("Delegation budget exhausted.")
 
+    def act(self, stage, packet, ask, attempt):
+        """The manager can interrupt its own editing session for scoped investigations."""
+        from goose.runner.agents import MalformedObservations
+        from goose.runner.pipeline import handoff, model_stage, session_result
+
+        while True:
+            self.budget()
+            available = self.config["specialists"] if self.delegations < self.config["max_delegations"] else []
+
+            def decision(reply):
+                if not isinstance(reply, dict) or "target" not in reply:
+                    return session_result(reply)
+                data = reply.copy()
+                role = data.pop("target")
+                if role not in available or data.get("status") != "ok":
+                    raise MalformedObservations("Choose an available specialist or submit without target.")
+                changed, _ = self.direct.collect()
+                inspected = set(packet["evidence"]) | set(changed) | set(self.direct.opened())
+                request = handoff(data, inspected)
+                if not request["paths"]:
+                    raise MalformedObservations("Give exact files for the investigation.")
+                return dict(request, target=role)
+
+            result = model_stage(
+                stage,
+                "swarm/act",
+                dict(packet, available=available, memory=self.messages.copy()),
+                ask,
+                decision,
+                workspace=self.direct,
+            )
+            if "target" not in result:
+                return result
+            role = result["target"]
+            self.delegations += 1
+            self.send(stage, "orchestrator", role, result["points"], result["paths"], attempt)
+            files, _ = self.direct.collect()
+            reader = self.checks.reader(files)
+            reader.owner, reader.read, reader.write = role, result["paths"], []
+            selected = dict.fromkeys(result["paths"], "")
+            work = dict(task=" ".join(result["points"]), evidence=selected, handoffs={}, role=role)
+            name = "investigate" if role == "tester" else role
+            report = model_stage(stage, "swarm/" + name, work, ask, lambda r: handoff(r, selected), reader=reader)
+            if report["status"] != "ok":
+                return report
+            self.send(stage, role, "orchestrator", report["points"], report["paths"], attempt)
+
     def execute(self, stage, packet, ask, attempt):
         from goose.runner.agents import MalformedObservations
         from goose.runner.pipeline import handoff, model_stage, session_result
+
+        if self.submitted and attempt == 1:
+            return dict(status="ok", points=packet["handoffs"]["plan"]["points"])
+        if self.direct is not None:
+            direct = self.act(stage, packet, ask, attempt)
+            if direct.get("error"):
+                return dict(status="revise", points=[direct["error"]], paths=[])
+            return direct
 
         def route(reply):
             if not isinstance(reply, dict) or reply.get("status") != "ok":
@@ -217,9 +303,12 @@ class Team:
 
         self.budget()
         work = dict(packet, test_paths=self.config["test_paths"], memory=self.messages.copy(), round=attempt)
-        decision = model_stage(stage, "swarm/coordinate", work, ask, route)
+        decision = model_stage(
+            stage, "swarm/coordinate", work, ask, route, reader=self.checks.reader(self.integrated()[0])
+        )
         if decision["status"] != "ok":
             return decision
+        issues = []
         for role, job in decision["assignments"].items():
             self.budget()
             self.send(stage, "orchestrator", role, [job["objective"]], job["write"], attempt)
@@ -245,12 +334,30 @@ class Team:
             result = model_stage(stage, "swarm/" + role, request, ask, session_result, workspace=space)
             if result["status"] == "needs_clarification":
                 return result
-            files, _ = space.collect()
+            try:
+                files, _ = space.collect()
+            except Exception:
+                emit(stage, "failed", f"{role} workspace collection failed")
+                raise
             missing = sorted(set(space.write) - set(files))
             report = list(result["points"])
+            if result.get("error") or missing or result["status"] != "ok":
+                issue = (
+                    role + ": " + (result.get("error") or ("assignment incomplete" if missing else result["status"]))
+                )
+                issues.append(issue)
+                report.append(issue)
+                emit(stage, "active", issue)
             if missing:
                 report.append("Assigned files still unchanged: " + ", ".join(missing))
             self.send(stage, role, "orchestrator", report, sorted(files), attempt)
-        files, _ = self.integrated()
+        if issues:
+            emit(stage, "failed", "Unverified assigned work · " + " · ".join(issues))
+            return dict(status="revise", points=issues, paths=[])
+        try:
+            files, _ = self.integrated()
+        except Exception:
+            emit(stage, "failed", "Integration of assigned work failed")
+            raise
         emit(stage, "active", f"Integrated {len(files)} files from isolated workspaces")
         return {"status": "ok" if files else result["status"], "points": decision["points"]}

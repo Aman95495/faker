@@ -86,6 +86,7 @@ def pending(thread, authorized, delivered=()):
     if thread["isResolved"]:
         return None
     history = []
+    prior = []
     pending_replies = {}
     delivered = set(delivered)
     for comment in thread["comments"]:
@@ -96,6 +97,7 @@ def pending(thread, authorized, delivered=()):
             marker = re.search(r"<!-- goose-review:([a-f0-9]{64}) -->$", comment["body"])
             if marker:
                 delivered.add(marker[1])
+                prior.append(safe_text(comment["body"].split("<!--")[0], 800))
             waiting = re.search(r"<!-- goose-pending:([a-f0-9]{64}):([a-f0-9]{64}) -->$", comment["body"])
             if waiting:
                 pending_replies[waiting[1]] = waiting[2]
@@ -121,6 +123,7 @@ def pending(thread, authorized, delivered=()):
         "path": thread["path"],
         "line": thread["line"],
         "outdated": thread["isOutdated"],
+        "prior_replies": prior[-2:],
         "messages": messages,
     }
 
@@ -140,6 +143,7 @@ def discussions(repository, number, authorized):
     root = f"repos/{repository}"
     comments = list(rest_pages(f"{root}/issues/{number}/comments"))
     pending_replies = {}
+    prior = []
     delivered = set()
     for comment in comments:
         author = comment.get("user") or {}
@@ -147,6 +151,7 @@ def discussions(repository, number, authorized):
             marker = re.search(r"<!-- goose-review:([a-f0-9]{64}) -->$", comment["body"])
             if marker:
                 delivered.add(marker[1])
+                prior.append(safe_text(comment["body"].split("<!--")[0], 800))
             waiting = re.search(r"<!-- goose-pending:([a-f0-9]{64}):([a-f0-9]{64}) -->$", comment["body"])
             if waiting:
                 pending_replies[waiting[1]] = waiting[2]
@@ -174,6 +179,7 @@ def discussions(repository, number, authorized):
                 "root": item["id"],
                 "key": key,
                 "last_pending": pending_replies.get(key),
+                "prior_replies": [r for r in prior if f"#{kind}-{item['id']}]" in r][-2:],
                 "messages": [{"author": author["login"], "body": body}],
             }
 
@@ -227,6 +233,8 @@ def snapshot(repository, number):
         "target": base["ref"],
         "items": items,
         "title": safe_text(pr["title"], 200),
+        "description": safe_text(pr.get("body") or "", 1500),
+        "metadata_digest": fingerprint([pr["title"], pr.get("body") or ""]),
     }
 
 
@@ -244,7 +252,12 @@ def prepare():
         changed = {}
         for file in files:
             name = file["filename"]
-            if allowed_path(name) and matches(name, settings["edit"]) and file.get("patch"):
+            if (
+                allowed_path(name)
+                and matches(name, settings["edit"])
+                and file.get("patch")
+                and (not settings.get("read") or matches(name, settings["read"]))
+            ):
                 changed[name] = safe_text(file["patch"], 1500)
             if len(changed) == 6:
                 break

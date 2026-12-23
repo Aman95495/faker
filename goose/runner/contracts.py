@@ -18,6 +18,9 @@ FIELDS = {
 def prompt(stage):
     group, _, name = stage.rpartition("/")
     folder = {"": "singleAgent", "swarm": "multiAgent", "review": "reviewAddressAgent"}[group]
+    if not group:
+        name = FLOW.get("execution", {}).get(stage, {}).get("prompt", name)
+        name = next((s.get("prompt", name) for s in FLOW["plan"] if s["id"] == stage), name)
     return GOOSE / "prompts" / folder / (name + ".md")
 
 
@@ -46,7 +49,11 @@ def rule(stage, previous):
 def shape(stage, previous, available=()):
     template = output_shape(stage, previous, available)
     if stage in PLANNERS and (stage != "swarm/manager" or "plan" in available):
-        return template + (" Only when target is plan:" if stage == "swarm/manager" else "") + plan_shape(stage)
+        return (
+            template
+            + (" For plan or self include kind and work:" if stage == "swarm/manager" else "")
+            + plan_shape(stage)
+        )
     return template
 
 
@@ -74,7 +81,7 @@ def output_shape(stage, previous, available=()):
             + ". Choose the actual owner and paths. For both use two assignments keyed tester and implementer."
         )
     if stage == "review/triage":
-        return ' Required change example: {"status":"revise","intents":["suggestion","change"],"points":["reason"],"paths":["@1"]}. Always supply intents for ok or revise.'
+        return ' Required change example: {"status":"revise","intents":["suggestion"],"action":"implement","assessment":"trade-off","confidence":"high","points":["reason"],"paths":["@1"]}. Always supply intents for ok or revise.'
     if stage == "brainstorm":
         points = ["Recommended approach", "Reason based on evidence"]
     elif stage in FIELDS:
@@ -144,6 +151,12 @@ def vertex_schema(stage, available=(), omissions=False):
     if omissions:
         fields["omissions"] = strings(6)
     if stage == "review/triage":
+        fields["action"] = {
+            "type": "STRING",
+            "enum": ["answer", "verify", "implement", "partial", "decline", "clarify"],
+        }
+        fields["confidence"] = {"type": "STRING", "enum": ["low", "medium", "high"]}
+        fields["assessment"] = {"type": "STRING"}
         fields["intents"] = strings(5, enum=["question", "verify", "change", "suggestion", "disagree"])
     elif stage == "swarm/manager":
         fields["target"] = {"type": "STRING", "enum": list(available)}

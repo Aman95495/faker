@@ -138,17 +138,53 @@ class PublisherTests(unittest.TestCase):
         self.payload = dict(review=self.info, candidate=None, answers={self.item["key"]: "See this section."})
         self.tree = Mock(sha=self.info["head"], entries={})
         self.run_review = lambda: publish_review(self.tree, self.payload)
+        # Simulate independent REST reads of successfully persisted replies.
+        self.comments = []
+        pages = patch("goose.runner.update.rest_pages", side_effect=lambda _: list(self.comments))
+        pages.start()
+        self.addCleanup(pages.stop)
+
+    def posted(self, endpoint, method, payload):
+        identifier = 100 + len(self.comments)
+        inline = "/replies" in endpoint
+        anchor = "discussion_r" if inline else "issuecomment-"
+        comment = dict(
+            id=identifier,
+            user=dict(type="Bot", login="github-actions[bot]"),
+            html_url=f"https://github.com/sam/repo/pull/3#{anchor}{identifier}",
+            in_reply_to_id=42 if inline else None,
+            body=payload["body"],
+        )
+        self.comments.append(comment)
+        return comment
+
+    @patch("goose.runner.update.api")
+    @patch("goose.runner.update.snapshot")
+    def test_ambiguous_reply_is_not_reposted(self, live, api):
+        from goose.runner.progress import TransientError, bounded
+
+        live.return_value = self.info
+        api.side_effect = TransientError("response lost")
+        with self.assertRaisesRegex(Refusal, "delivery unknown"):
+            bounded("publish", lambda _: self.run_review())
+        self.assertEqual(api.call_count, 1)
 
     @patch("goose.runner.update.api")
     @patch("goose.runner.update.snapshot")
     def test_reply_and_retry(self, live, api):
+        api.side_effect = self.posted
         live.return_value = self.info
         self.run_review()
         self.assertTrue(api.call_args.args[0].endswith("/pulls/3/comments/42/replies"))
         live.return_value = dict(self.info, items=[])
         self.run_review()
         self.assertEqual(api.call_count, 1)
-        for change in (dict(head="c" * 40), dict(base="c" * 40), dict(items=[dict(self.item, key="other")])):
+        for change in (
+            dict(description="new scope"),
+            dict(head="c" * 40),
+            dict(base="c" * 40),
+            dict(items=[dict(self.item, key="other")]),
+        ):
             live.return_value = dict(self.info, **change)
             with self.assertRaises(Refusal):
                 self.run_review()
@@ -157,6 +193,7 @@ class PublisherTests(unittest.TestCase):
     @patch("goose.runner.update.api")
     @patch("goose.runner.update.snapshot")
     def test_links_to_original_feedback(self, live, api):
+        api.side_effect = self.posted
         live.return_value = self.info
         for kind, anchor in (
             ("discussion_r", "discussion_r42"),
@@ -177,7 +214,7 @@ class PublisherTests(unittest.TestCase):
         from goose.runner.publish import config
 
         settings = config()
-        checks = {f"{k} {i+1}": "passed" for k in ("focused", "full") for i in range(len(settings[k]))}
+        checks = {f"{k} {i+1}": "passed" for k in ("focused", "full", "controls") for i in range(len(settings[k]))}
         self.payload["candidate"] = dict(
             base=self.tree.sha,
             files={"README.rst": "abc"},
@@ -196,12 +233,95 @@ class PublisherTests(unittest.TestCase):
             message="Address review on PR #3 (Goose run 11)", parents=[dict(sha=self.tree.sha)], tree=dict(sha="tree")
         )
         blob = dict(path="README.rst", type="blob", mode="100644", sha=hashlib.sha1(b"blob 3\0abc").hexdigest())
-        api.side_effect = [commit, dict(truncated=False, tree=[blob]), {}]
+        reads = iter([commit, dict(truncated=False, tree=[blob])])
+        api.side_effect = lambda *args: self.posted(*args) if len(args) == 3 else next(reads)
         self.run_review()
         self.assertEqual(graphql.call_count, 1)
         api.side_effect = [commit, dict(truncated=False, tree=[])]
         with self.assertRaises(Refusal):
             self.run_review()
+
+    @patch("goose.runner.update.api")
+    @patch("goose.runner.update.snapshot")
+    def test_receipt_requires_remote_bot_and_exact_version(self, live, api):
+        from goose.runner.progress import TransientError
+
+        live.return_value = self.info
+
+        def lost(*args):
+            self.posted(*args)
+            raise TransientError("lost")
+
+        api.side_effect = lost
+        self.run_review()
+        live.return_value = dict(self.info, items=[])
+        self.run_review()
+        self.assertEqual(api.call_count, 1)
+        original = self.comments[0]
+        for change in (
+            dict(user=dict(type="User", login="github-actions[bot]")),
+            dict(body="different"),
+            dict(in_reply_to_id=1),
+        ):
+            self.comments[:] = [dict(original, **change)]
+            with self.assertRaises(Refusal):
+                self.run_review()
+        self.comments.clear()
+        with self.assertRaises(Refusal):
+            self.run_review()
+        self.assertEqual(api.call_count, 1)
+
+    @patch("goose.runner.update.api")
+    @patch("goose.runner.update.graphql")
+    @patch("goose.runner.update.snapshot")
+    def test_partial_commit_and_missing_second_reply(self, live, graphql, api):
+        from goose.runner.progress import TransientError
+        from goose.runner import outcome
+        from goose.runner.update import publish_review
+
+        first = self.item["key"]
+        keys = [first, "b" * 64, "c" * 64]
+        self.info["items"] = [dict(self.item, key=k, root=42 + i) for i, k in enumerate(keys)]
+        self.payload.update(
+            candidate=dict(files={"a": "b"}),
+            answers={k: "Answer" for k in keys},
+            actions={k: "implement" for k in keys},
+            outstanding=[],
+        )
+        live.side_effect = [self.info] + [dict(self.info, head="c" * 40)] * 6
+        graphql.side_effect = TransientError("lost commit response")
+
+        def send(*args):
+            if api.call_count == 1:
+                return self.posted(*args)
+            raise TransientError("lost reply")
+
+        api.side_effect = send
+        w = dict(
+            identity={},
+            base=self.tree.sha,
+            digest="d" * 64,
+            expected=outcome.describe(self.payload, "3"),
+            reason="ready",
+            verification="passed",
+            pr="3",
+            checkpoint="",
+        )
+        delivery = outcome.delivery_record(w)
+        with patch("goose.runner.update.verify_commit") as verify, patch(
+            "goose.runner.update.result_manifest", return_value=[]
+        ):
+            with self.assertRaisesRegex(Refusal, "delivery unknown"):
+                publish_review(self.tree, self.payload, delivery)
+        verify.assert_called_once()
+        self.assertEqual(graphql.call_count, 1)
+        self.assertEqual(api.call_count, 2)
+        self.assertEqual(
+            [delivery["effects"][k]["state"] for k in ("commit", "branch", *keys)],
+            ["confirmed", "confirmed", "confirmed", "unknown", "unattempted"],
+        )
+        outcome.validate_delivery(delivery, w)
+        self.assertEqual(outcome.resolve("completed", "failure", w, delivery)["title"], "Partially delivered")
 
 
 class PrivatePolicy(unittest.TestCase):

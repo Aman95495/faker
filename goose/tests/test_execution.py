@@ -162,6 +162,10 @@ class ExecutionTests(unittest.TestCase):
             return {"focused 1": "passed", "full 1": "passed"}, {}
 
         checks = Mock(tree=tree, side_effect=check)
+        from goose.runner.pipeline import Checks
+
+        checks.operator.side_effect = lambda: AgentWorkspace(tree, root / "manager", "fixture")
+        checks.reader.side_effect = Checks(tree, dict(SETTINGS, image="fixture"), root).reader
         checks.contrast.return_value = ("passed" if smaller == "no contrast" else "failed", "passed")
         checks.workspace.side_effect = lambda: AgentWorkspace(
             tree, root / f"space{checks.workspace.call_count}", "fixture"
@@ -198,7 +202,13 @@ class ExecutionTests(unittest.TestCase):
                         for role, path in (("implementer", SOURCE), ("tester", TEST))
                     },
                 )
-            if workspace:
+            if workspace and json.loads(workspace[-1]).get("read_only"):
+                reader = tools.Workspace(json.loads(workspace[-1]))
+                with self.assertRaises(tools.ToolError):
+                    reader.call("create_file", {"path": TEST, "content": "pass"})
+                if stage.endswith("reviewer") or stage.endswith("change-review"):
+                    self.assertEqual(reader.text(SOURCE), fixed)
+            if workspace and not json.loads(workspace[-1]).get("read_only"):
                 space = tools.Workspace(json.loads(workspace[-1]))
                 with self.assertRaises(tools.ToolError):
                     space.create_file("src/unplanned.py", "pass")

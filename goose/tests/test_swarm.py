@@ -118,6 +118,8 @@ class OwnershipTests(unittest.TestCase):
             space.collect.side_effect = lambda role=role: (files[role], [])
             space.summary.return_value = {}
             spaces[role] = space
+        self.checks.operator.return_value.opened.return_value = []
+        self.checks.operator.return_value.collect.return_value = ({}, [])
         self.checks.workspace.side_effect = [spaces["tester"], spaces["implementer"]]
         self.checks.side_effect = [({"full 1": "failed"}, {"full 1": "assertion"}), ({"full 1": "passed"}, {})]
         settings = dict(self.team.settings, focused=[], full=[["test"]])

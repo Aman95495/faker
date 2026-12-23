@@ -30,6 +30,8 @@ def report_finish(line, finishes=None):
         return
     try:
         item = json.loads(line[5:])
+        if "usageMetadata" in item and not isinstance(item["usageMetadata"], dict):
+            return {"totalTokenCount": None}
         for candidate in item.get("candidates", []):
             reason = candidate.get("finishReason")
             if reason in ("STOP", "MAX_TOKENS", "SAFETY", "MALFORMED_FUNCTION_CALL", "RECITATION"):
@@ -49,11 +51,17 @@ def report_finish(line, finishes=None):
 
 
 @contextmanager
-def vertex_session(env, key, model, schema=None, meter=None, finishes=None, *, single_editor=False):
+def vertex_session(env, key, model, schema=None, meter=None, finishes=None, *, single_editor=False, guard=None):
     # Goose speaks the Gemini Developer API. Keep the Vertex key out of its process.
     token = secrets.token_hex(32)
     method = f"{model}:streamGenerateContent?alt=sse"
     statuses = []
+    blocked = []
+    gate = threading.Lock()
+
+    class Bridge(ThreadingHTTPServer):
+        # Join active meters before the next harness session is admitted.
+        daemon_threads = False
 
     class Stream(BaseHTTPRequestHandler):
         timeout = 15
@@ -62,6 +70,10 @@ def vertex_session(env, key, model, schema=None, meter=None, finishes=None, *, s
             pass
 
         def do_POST(self):
+            with gate:
+                self.forward()
+
+        def forward(self):
             if self.path != "/v1beta/models/" + method or not secrets.compare_digest(
                 self.headers.get("x-goog-api-key", "").encode(), token.encode()
             ):
@@ -84,6 +96,12 @@ def vertex_session(env, key, model, schema=None, meter=None, finishes=None, *, s
                     body = json.dumps(data, ensure_ascii=False).encode()
             except (AttributeError, TypeError, ValueError, RecursionError):
                 return self.send_error(400)
+            if guard:
+                try:
+                    guard()
+                except Refusal as error:
+                    blocked.append(error)
+                    return self.send_error(403)
             if finishes is not None:
                 finishes.append(None)  # A later request must never inherit an earlier stop reason.
             conn = http.client.HTTPSConnection("aiplatform.googleapis.com", timeout=100)
@@ -107,23 +125,27 @@ def vertex_session(env, key, model, schema=None, meter=None, finishes=None, *, s
                 started = True
                 pending = b""
                 while chunk := response.read1(65536):
-                    self.wfile.write(chunk)
                     *lines, pending = (pending + chunk).split(b"\n")
                     if len(pending) > 131072:
                         pending = b""
                     for line in lines:
                         usage = report_finish(line, finishes) or usage
+                    self.wfile.write(chunk)
                 usage = report_finish(pending, finishes) or usage
             except (OSError, http.client.HTTPException):
+                if usage:
+                    usage = dict(usage, interrupted=True)
                 if not started:
                     statuses.append(502)
                     self.send_error(502)
             finally:
-                conn.close()
-                if meter:
-                    meter(usage)
+                try:
+                    if meter:
+                        meter(usage)
+                finally:
+                    conn.close()
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), Stream) as server:
+    with Bridge(("127.0.0.1", 0), Stream) as server:
         env.update(GOOSE_PROVIDER="google", GOOGLE_API_KEY=token, GOOGLE_HOST=f"http://127.0.0.1:{server.server_port}")
         thread = threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True)
         thread.start()
@@ -132,5 +154,8 @@ def vertex_session(env, key, model, schema=None, meter=None, finishes=None, *, s
         finally:
             server.shutdown()
             thread.join()
+            server.server_close()
+            if blocked:
+                raise blocked[0]
     if statuses and statuses[-1] in (400, 404):
         raise Refusal(f"Vertex Express HTTP {statuses[-1]}: check model availability and request compatibility.")

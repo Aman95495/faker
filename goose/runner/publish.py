@@ -7,11 +7,14 @@ import os
 import re
 import subprocess
 import sys
+import time
+
+from goose.runner import outcome
 
 from pathlib import Path
 from urllib.parse import quote
 
-from goose.runner.progress import SECRET, TransientError, bounded, emit, text_error
+from goose.runner.progress import SECRET, TransientError, emit, text_error
 
 GOOSE = Path(__file__).resolve().parents[1]
 MAX_FILE = 256_000
@@ -61,7 +64,9 @@ def git(repo, *args):
 
 
 def allowed_path(path):
-    if not isinstance(path, str) or not PATH.fullmatch(path):
+    from goose.runner.progress import readable_path
+
+    if not readable_path(path) or not PATH.fullmatch(path):
         return False
     parts = path.lower().split("/")
     return all(
@@ -75,10 +80,21 @@ def allowed_path(path):
 
 
 def matches(path, patterns):
-    return any(
-        fnmatch.fnmatchcase(path, pattern) or fnmatch.fnmatchcase(path, pattern.replace("**/", ""))
-        for pattern in patterns
-    )
+    # Only an entire ** segment may consume directory separators.
+    from functools import lru_cache
+
+    parts = path.split("/")
+
+    @lru_cache(None)
+    def match(i, pattern):
+        if not pattern:
+            return i == len(parts)
+        first, *rest = pattern
+        if first == "**":
+            return match(i, tuple(rest)) or (i < len(parts) and match(i + 1, pattern))
+        return i < len(parts) and fnmatch.fnmatchcase(parts[i], first) and match(i + 1, tuple(rest))
+
+    return any(match(0, tuple(p.split("/"))) for p in patterns)
 
 
 def agent_identity(agent):
@@ -101,7 +117,16 @@ def config():
         alternatives = value.pop("private_agents", [])
         if not isinstance(alternatives, list) or len(alternatives) > 10:
             raise ValueError
-        if value.keys() - {"targeted"} != {"context", "search", "edit", "image", "setup", "focused", "full", "agent"}:
+        if value.keys() - {"targeted", "controls", "read"} != {
+            "context",
+            "search",
+            "edit",
+            "image",
+            "setup",
+            "focused",
+            "full",
+            "agent",
+        }:
             raise ValueError
         targeted = value.get("targeted", [])
         if (
@@ -142,7 +167,7 @@ def config():
             identities.add(identity)
             if os.environ.get("GOOSE_PRIVATE") == "true" and os.environ.get("GOOSE_PRIVATE_AGENT") == identity:
                 value["agent"] = agent
-        for key in ("context", "search", "edit"):
+        for key in ("context", "search", "edit", *(["read"] if "read" in value else [])):
             if not isinstance(value[key], list) or not 1 <= len(value[key]) <= 30:
                 raise ValueError
             for path in value[key]:
@@ -157,7 +182,7 @@ def config():
                     raise ValueError
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._/:-]*(?:@sha256:[0-9a-f]{64})?", value["image"]):
             raise ValueError
-        for key in ("setup", "focused", "full"):
+        for key in ("setup", "focused", "full", *(["controls"] if "controls" in value else [])):
             if not isinstance(value[key], list) or not (int(key != "setup") <= len(value[key]) <= 8):
                 raise ValueError
             for command in value[key]:
@@ -206,7 +231,11 @@ class BaseTree:
         if not isinstance(candidate, dict) or not 1 <= len(candidate) <= MAX_FILES:
             raise Refusal("Candidate must change between one and six files.")
         for path, content in candidate.items():
-            if not allowed_path(path) or not matches(path, settings["edit"]):
+            if (
+                not allowed_path(path)
+                or not matches(path, settings["edit"])
+                or (settings.get("read") and not matches(path, settings["read"]))
+            ):
                 raise Refusal("Candidate includes a protected or out-of-scope path.")
             parts = path.split("/")
             if any(
@@ -225,12 +254,21 @@ class BaseTree:
 
 
 def api(path, method="GET", data=None):
+    timeout = 30
+    if outcome.publish_deadline is not None:
+        timeout = min(timeout, outcome.publish_deadline - time.monotonic())
+        if timeout <= 0:
+            raise Refusal("Publication deadline reached. Inspect the recorded effects.")
     command = ["gh", "api", "--hostname", "github.com", "--method", method, path]
     if data is not None:
         command += ["--input", "-"]
     try:
         process = subprocess.run(
-            command, input=json.dumps(data) if data is not None else None, capture_output=True, text=True, timeout=30
+            command,
+            input=json.dumps(data) if data is not None else None,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
         )
     except subprocess.TimeoutExpired:
         raise TransientError("GitHub API request timed out") from None
@@ -239,6 +277,14 @@ def api(path, method="GET", data=None):
             raise TransientError("GitHub API unavailable or rate limited", delay=20)
         raise Refusal(f"GitHub {method} request failed for {path} (exit {process.returncode}).")
     return json.loads(process.stdout)
+
+
+def candidate_id(base, files):
+    return hashlib.sha256(json.dumps([base, files], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def check_names(settings):
+    return {f"{key} {i}" for key in ("focused", "full", "controls") for i in range(1, len(settings.get(key, [])) + 1)}
 
 
 def result_manifest(data, tree, settings):
@@ -263,12 +309,12 @@ def result_manifest(data, tree, settings):
     ):
         raise Refusal("Invalid plan summary in the candidate artifact.")
     tree.validate(data["files"], settings)
-    names = {f"{key} {i}" for key in ("focused", "full") for i in range(1, len(settings[key]) + 1)}
+    names = check_names(settings)
     history = data["history"]
     if not isinstance(history, list) or not 1 <= len(history) <= 3:
         raise Refusal("Invalid attempt history.")
     for number, entry in enumerate(history, 1):
-        if not isinstance(entry, dict) or entry.keys() != {"attempt", "review", "checks"}:
+        if not isinstance(entry, dict) or entry.keys() - {"digest", "contrast"} != {"attempt", "review", "checks"}:
             raise Refusal("Invalid attempt record.")
         if entry["attempt"] != number or entry["review"] not in ("ok", "revise", "invalid"):
             raise Refusal("Invalid attempt status.")
@@ -282,6 +328,8 @@ def result_manifest(data, tree, settings):
         if entry["review"] != "invalid" and checks.keys() != names:
             raise Refusal("An attempt is missing project checks.")
     final = history[-1]
+    if "digest" in final and final["digest"] != candidate_id(tree.sha, data["files"]):
+        raise Refusal("Verification belongs to a different candidate.")
     failed = [name for name, result in final["checks"].items() if result == "failed"]
     if final["review"] != "ok" or bool(failed) != (data["outcome"] == "tests_failing"):
         raise Refusal("Final candidate was not reviewed and tested for its reported outcome.")
@@ -302,7 +350,8 @@ def quoted(text):
     return "\n".join("    " + line for line in text.splitlines())
 
 
-def publish(tree, data, failed):
+def publish(tree, data, failed, delivery=None):
+    effects = delivery["effects"] if delivery else {k: {} for k in ("commit", "branch", "draft")}
     repository = os.environ["GITHUB_REPOSITORY"]
     run = os.environ["GITHUB_RUN_ID"]
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository) or not run.isdecimal():
@@ -319,12 +368,19 @@ def publish(tree, data, failed):
         raise Refusal("The bot branch namespace cannot be the default branch.")
     owner = repository.split("/")[0]
     head_filter = quote(f"{owner}:{branch}", safe="")
-    existing = api(f"{root}/pulls?state=all&head={head_filter}&per_page=2")
+
+    def matching_prs():
+        return api(f"{root}/pulls?state=all&head={head_filter}&per_page=2")
+
+    existing = matching_prs()
     if len(existing) > 1:
         raise Refusal("Unexpected pull requests for this run branch.")
 
     def current_base():
-        return api(f"{root}/git/ref/heads/{quote(default, safe='/')}")["object"]["sha"]
+        sha = api(f"{root}/git/ref/heads/{quote(default, safe='/')}")["object"]["sha"]
+        if delivery:
+            delivery["observed_base"] = sha
+        return sha
 
     if current_base() != tree.sha:
         raise Refusal("The default branch moved. Dispatch a new run to test its current base.")
@@ -344,6 +400,9 @@ def publish(tree, data, failed):
             "## Task",
             "",
             quoted(data["task"][:4000] + (" [truncated]" if len(data["task"]) > 4000 else "")),
+            "",
+            "Project checks and independent code review cover the tested commit. "
+            "Acceptance and compatibility beyond those checks require human review.",
             "",
             "## Plan and review notes",
             "",
@@ -379,13 +438,25 @@ def publish(tree, data, failed):
             raise Refusal("GitHub's candidate tree differs from the tested bytes.")
 
     message = f"Goose maintenance task (run {run})"
-    refs = api(f"{root}/git/matching-refs/heads/{branch}")
-    commit_sha = next((item["object"]["sha"] for item in refs if item["ref"] == f"refs/heads/{branch}"), None)
-    if commit_sha:
-        commit = api(f"{root}/git/commits/{commit_sha}")
+
+    def read_ref():
+        refs = api(f"{root}/git/matching-refs/heads/{branch}")
+        return next((i["object"]["sha"] for i in refs if i["ref"] == f"refs/heads/{branch}"), None)
+
+    def confirm_commit(sha):
+        if not SHA.fullmatch(sha):
+            raise Refusal("Unrecognized commit identity.")
+        commit = api(f"{root}/git/commits/{sha}")
         if commit["message"] != message or [item["sha"] for item in commit["parents"]] != [tree.sha]:
             raise Refusal("The existing run branch does not contain this tested candidate.")
         verify_tree(commit["tree"]["sha"])
+        effects["commit"].update(state="confirmed", id=sha)
+
+    commit_sha = read_ref()
+    existed = bool(commit_sha)
+    if existed:
+        confirm_commit(commit_sha)
+        effects["commit"]["existing"] = True
     elif existing:
         raise Refusal("The existing pull request has no matching run branch.")
     else:
@@ -404,19 +475,45 @@ def publish(tree, data, failed):
         verify_tree(target)
         if current_base() != tree.sha:
             raise Refusal("The default branch moved before publication. Dispatch a new run.")
-        commit = api(f"{root}/git/commits", "POST", {"message": message, "tree": target, "parents": [tree.sha]})
-        commit_sha = commit["sha"]
-        api(f"{root}/git/refs", "POST", {"ref": f"refs/heads/{branch}", "sha": commit_sha})
+        effects["commit"]["state"] = "unknown"
+        try:
+            commit = api(f"{root}/git/commits", "POST", {"message": message, "tree": target, "parents": [tree.sha]})
+            commit_sha = commit["sha"]
+        except (TransientError, Refusal, ValueError, KeyError, TypeError):
+            # An unattached commit cannot be located reliably by message.
+            commit_sha = read_ref()
+            if not commit_sha:
+                raise Refusal("Commit delivery unknown. No additional writes attempted.") from None
+            existed = True
+        confirm_commit(commit_sha)
+        if not existed:
+            effects["branch"]["state"] = "unknown"
+            try:
+                api(f"{root}/git/refs", "POST", {"ref": f"refs/heads/{branch}", "sha": commit_sha})
+            except (TransientError, Refusal, ValueError):
+                pass  # The read below is the authority.
 
+    if read_ref() != commit_sha:
+        raise Refusal("Branch delivery unknown or different from the verified commit.")
+    effects["branch"].update(state="confirmed", id=commit_sha, ref=branch, existing=existed)
     if current_base() != tree.sha:
         raise Refusal("The default branch moved before PR creation. Dispatch a new run.")
-    pr = (
-        existing[0]
-        if existing
-        else api(
-            f"{root}/pulls", "POST", {"head": branch, "base": default, "title": title, "body": body, "draft": True}
-        )
-    )
+    if not existing:
+        existing = matching_prs()
+    effects["draft"]["state"] = "unknown"
+    if not existing:
+        try:
+            api(f"{root}/pulls", "POST", {"head": branch, "base": default, "title": title, "body": body, "draft": True})
+        except (TransientError, Refusal, ValueError):
+            pass
+    matches = matching_prs()
+    if len(matches) != 1:
+        raise Refusal("Draft delivery unknown. Inspect the run branch before retrying.")
+    pr = matches[0]
+    match = re.fullmatch(re.escape(f"https://github.com/{repository}/pull/") + r"([1-9][0-9]*)", pr["html_url"])
+    if not match:
+        raise Refusal("Unexpected draft link.")
+    effects["draft"].update(id=match[1], existing=bool(existing), state="blocked")
     if (
         pr["draft"] is not True
         or pr["state"] != "open"
@@ -429,37 +526,70 @@ def publish(tree, data, failed):
         or pr["body"] != body
     ):
         raise Refusal("GitHub pull request does not match the run, candidate, or test verdict.")
+    if delivery:
+        delivery["observed_base"] = pr["base"]["sha"]
+    if pr["base"]["sha"] != tree.sha or current_base() != tree.sha or read_ref() != commit_sha:
+        raise Refusal("The base or head moved during PR creation. Inspect the recorded draft.")
+    effects["draft"]["state"] = "confirmed"
     print(f"Goose draft: {pr['html_url']}")
-    if pr["base"]["sha"] != tree.sha:
-        raise Refusal("The base moved during PR creation. The draft records the exact older tested SHA.")
 
 
 def main():
+    outcome.publish_deadline = time.monotonic() + 200
     base, artifact, expected = sys.argv[1:]
-    if Path(artifact).stat().st_size > MAX_FILE * (MAX_FILES + 4):
-        raise Refusal("Candidate artifact exceeds its size limit.")
-    payload = Path(artifact).read_bytes()
-    if hashlib.sha256(payload).hexdigest() != expected:
-        raise Refusal("Candidate digest differs from the tested artifact.")
-    tree = BaseTree(base)
-    data = json.loads(payload)
-    if os.environ.get("GOOSE_PR"):
-        from goose.runner.update import publish_review
-
-        bounded("publish", lambda _: publish_review(tree, data))
-        return
-    failed = result_manifest(data, tree, config())
+    source = Path(artifact).with_name("goose-work.json")
+    if source.stat().st_size > outcome.LIMIT:
+        raise Refusal("Oversized work evidence.")
+    work = outcome.validate_work(json.loads(source.read_bytes()), outcome.current())
+    if not work["expected"] or work["digest"] != expected or work["pr"] != os.getenv("GOOSE_PR", ""):
+        raise Refusal("Publication does not match work evidence.")
+    delivery = outcome.delivery_record(work)
     try:
-        bounded("publish", lambda _: publish(tree, data, failed))
-    except (Refusal, TransientError) as error:
-        emit("publish", "failed", str(error))
+        if Path(artifact).stat().st_size > MAX_FILE * (MAX_FILES + 4):
+            raise Refusal("Candidate artifact exceeds its size limit.")
+        payload = Path(artifact).read_bytes()
+        if hashlib.sha256(payload).hexdigest() != expected:
+            raise Refusal("Candidate digest differs from the tested artifact.")
+        tree = BaseTree(base)
+        data = json.loads(payload)
+        candidate = data.get("candidate") if os.environ.get("GOOSE_PR") else data
+        if candidate and candidate["history"][-1].get("digest") != candidate_id(tree.sha, candidate["files"]):
+            raise Refusal("Missing or stale candidate verification.")
+        if work["base"] != tree.sha or work["expected"] != outcome.describe(data, work["pr"]):
+            raise Refusal("Publication target mismatch.")
+        if work["pr"]:
+            from goose.runner.update import publish_review
+
+            publish_review(tree, data, delivery)
+            failed = bool(data["outstanding"])
+        else:
+            failed = bool(result_manifest(data, tree, config()))
+            if failed != (work["verification"] == "failed"):
+                raise Refusal("Inconsistent verification status.")
+            publish(tree, data, failed, delivery)
+            emit(
+                "publish",
+                "failed" if failed else "succeeded",
+                "Tests failing draft published" if failed else "Reviewed draft published",
+                [("Test verdict", data["outcome"].replace("_", " "))],
+            )
+        delivery["complete"] = True
+    except BaseException as error:
+        if any(e["state"] == "unknown" for e in delivery["effects"].values()):
+            delivery["error"] = "write unconfirmed"
+        elif "changed" in str(error) or "moved" in str(error):
+            delivery["error"] = "remote state changed"
+        else:
+            delivery["error"] = "validation or API failure"
+        try:
+            outcome.save(delivery, work, failed=True)
+            emit("publish", "failed", "Publication incomplete. Inspect receipts before retrying.")
+        except Exception:
+            print("Goose error: delivery summary unavailable.")
         raise
-    emit(
-        "publish",
-        "succeeded",
-        "Reviewed draft published" if not failed else "Tests failing draft published",
-        [("Test verdict", data["outcome"].replace("_", " "))],
-    )
+    outcome.save(delivery, work, failed=failed)
+    if work["pr"] and failed:
+        raise Refusal("Outstanding review requests require human input or repair.")
 
 
 if __name__ == "__main__":

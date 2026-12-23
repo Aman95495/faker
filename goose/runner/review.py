@@ -7,9 +7,18 @@ import tempfile
 
 from pathlib import Path
 
-from goose.runner import contracts
+from goose.runner import contracts, outcome as reporting
 from goose.runner.agents import MalformedObservations, make_agent
-from goose.runner.pipeline import Checks, candidate_diff, context, finish_handoff, handoff, implement, model_stage
+from goose.runner.pipeline import (
+    Checks,
+    candidate_diff,
+    context,
+    finish_handoff,
+    handoff,
+    implement,
+    model_stage,
+    validate_checks,
+)
 from goose.runner.progress import PLAN_STAGES, bounded, emit, log, safe_text, text_error
 from goose.runner.publish import BaseTree, Refusal, config, result_manifest
 
@@ -26,7 +35,8 @@ def review_round(tree, settings, info, guidance, ask, checks):
         task += "\nDeveloper guidance: " + guidance
     if len(items) > 12 or len(json.dumps(items)) > 18000 or text_error(task):
         raise Refusal("Review exceeds the supported round size or contains unsupported guidance.")
-    evidence, _ = context(tree, task + " " + json.dumps(items), settings)
+    evidence, _ = context(tree, task + " " + json.dumps(items), settings, on_demand=True)
+    reader = checks.reader()
     for path, patch in info.get("diff", {}).items():
         evidence[path] = "PR diff excerpt before this review round:\n" + patch
     excerpts = {}
@@ -39,11 +49,15 @@ def review_round(tree, settings, info, guidance, ask, checks):
                 excerpt = safe_text("\n".join(lines[start : start + 25]), 1800)
                 excerpts[item["key"]] = f"Current file starting at line {start+1}:\n" + excerpt
     answers, changes, verify, outstanding = {}, [], [], []
-    answered_paths = {}
+    decisions = {}
     base = dict(
         task=task,
+        pull_request={k: info.get(k) for k in ("number", "title", "description", "base", "head", "target")},
         evidence=evidence,
         handoffs={},
+        related_feedback=[
+            {"key": i["key"], "path": i.get("path"), "latest": i["messages"][-1]["body"][:300]} for i in items
+        ],
         edit_scope=settings["edit"],
         focused=settings["focused"],
         full=settings["full"],
@@ -54,6 +68,11 @@ def review_round(tree, settings, info, guidance, ask, checks):
             return handoff(reply, evidence)
         data = reply.copy()
         intents = data.pop("intents", None)
+        action = data.pop("action", None)
+        confidence = data.pop("confidence", "unknown")
+        assessment = data.pop("assessment", "")
+        if confidence not in ("low", "medium", "high", "unknown") or (assessment != "" and text_error(assessment, 500)):
+            raise MalformedObservations("Give bounded assessment and low, medium or high confidence.")
         verdict = handoff(data, evidence)
         choices = ("question", "verify", "change", "suggestion", "disagree")
         if (
@@ -61,21 +80,37 @@ def review_round(tree, settings, info, guidance, ask, checks):
             or not 1 <= len(intents) <= 5
             or any(i not in choices for i in intents)
             or len(set(intents)) != len(intents)
-            or ("change" in intents) != (verdict["status"] == "revise")
-            or ("disagree" in intents and "change" in intents)
+            or (action is not None and action not in ("answer", "verify", "implement", "partial", "decline", "clarify"))
+            or (action is None and ("change" in intents) != (verdict["status"] == "revise"))
+            or (action is not None and (action in ("implement", "partial")) != (verdict["status"] == "revise"))
+            or ("suggestion" in intents and not assessment.strip())
+            or ("verify" in intents and action in ("answer", "decline"))
         ):
-            raise MalformedObservations("Give distinct intents. Use revise exactly when change is present.")
-        if verdict["status"] == "ok" and not verdict["paths"] and "verify" not in intents:
+            raise MalformedObservations(
+                "Give distinct intents, a separate action and a suggestion trade-off. Use revise for implement or partial."
+            )
+        if action is None:
+            action = "implement" if verdict["status"] == "revise" else "verify" if "verify" in intents else "answer"
+        if confidence == "low" or action == "clarify":
+            return dict(
+                status="needs_clarification",
+                paths=verdict["paths"],
+                intents=intents,
+                confidence=confidence,
+                action="clarify",
+                assessment=assessment,
+                rationale=verdict["points"],
+                points=["Please clarify the expected behavior before I act on this feedback."],
+            )
+        if verdict["status"] == "ok" and not verdict["paths"] and action != "verify":
             raise MalformedObservations("Cite evidence for your answer or request clarification.")
-        return dict(verdict, intents=intents)
+        return dict(verdict, intents=intents, action=action, confidence=confidence, assessment=assessment)
 
+    # Preserve eligible items even if a later triage invocation stops.
     for item in items:
-        packet = dict(base, feedback=item, current_excerpt=excerpts.get(item["key"], ""))
-        decision = model_stage(PLAN_STAGES[0], "review/triage", packet, ask, classify)
-        if decision["status"] == "unsafe":
-            raise Refusal("Unsafe review request.")
         latest = item["messages"][-1]
         display = dict(
+            key=item["key"],
             kind=item.get("kind"),
             root=item.get("root"),
             path=item.get("path"),
@@ -83,16 +118,53 @@ def review_round(tree, settings, info, guidance, ask, checks):
             author=latest.get("author"),
             body=safe_text(latest["body"], 600),
         )
-        emit(PLAN_STAGES[0], "active", "Reviewed feedback", [("Feedback", json.dumps(display, ensure_ascii=False))])
-        classification = dict(kind=item.get("kind"), root=item.get("root"), decision=decision["status"])
+        emit(
+            PLAN_STAGES[0],
+            "active",
+            "Feedback awaiting triage",
+            [("Feedback", json.dumps(display, ensure_ascii=False))],
+        )
+
+    for item in items:
+        packet = dict(base, feedback=item, current_excerpt=excerpts.get(item["key"], ""))
+        decision = model_stage(PLAN_STAGES[0], "review/triage", packet, ask, classify, reader=reader)
+        if decision["status"] == "unsafe":
+            raise Refusal("Unsafe review request.")
+        if decision["status"] == "needs_clarification":
+            decision["action"] = "clarify"
+        decisions[item["key"]] = decision
+        classification = dict(
+            kind=item.get("kind"),
+            root=item.get("root"),
+            key=item["key"],
+            points=decision.get("rationale", decision.get("points", [])),
+            decision=decision["status"],
+            action=decision.get("action"),
+            intents=decision.get("intents", []),
+            confidence=decision.get("confidence", "unknown"),
+            assessment=decision.get("assessment", ""),
+            paths=decision.get("paths", []),
+        )
         emit(PLAN_STAGES[0], "active", "Feedback assessed", [("Triage", json.dumps(classification))])
         if decision["status"] == "revise":
-            changes.append(dict(item, request_id=f"C{len(changes)+1}", assessment=decision["points"]))
-        elif "verify" in decision.get("intents", []):
+            changes.append(
+                dict(
+                    item,
+                    request_id=f"C{len(changes)+1}",
+                    assessment=decision["points"],
+                    rationale=decision.get("assessment"),
+                    action=decision["action"],
+                )
+            )
+        elif decision.get("action") == "verify":
             verify.append(item)
         else:
-            answered_paths[item["key"]] = decision["paths"]
-            answers[item["key"]] = " ".join(decision["points"])
+            explanation = [*decision["points"]]
+            if decision.get("assessment"):
+                explanation.append(decision["assessment"])
+            if decision["paths"]:
+                explanation.append("Source: " + ", ".join(decision["paths"]))
+            answers[item["key"]] = " ".join(explanation)
             if decision["status"] == "needs_clarification":
                 outstanding.append(item["key"])
 
@@ -105,10 +177,14 @@ def review_round(tree, settings, info, guidance, ask, checks):
             review=info,
             answers=answers,
             candidate=None,
+            actions={k: v["action"] for k, v in decisions.items()},
+            needs_input=bool(state.get("question"))
+            or any(v["status"] == "needs_clarification" for v in decisions.values()),
             outstanding=outstanding,
             tests_failing=outcome == "tests_failing",
         )
 
+    state = {}
     candidate, outcome = None, "answers_only"
     if outstanding:
         return blocked("Waiting for clarification before changing the branch.")
@@ -123,10 +199,17 @@ def review_round(tree, settings, info, guidance, ask, checks):
             request_excerpts={item["request_id"]: excerpts[item["key"]] for item in changes if item["key"] in excerpts},
         )
         plan = model_stage(
-            "edit", "review/group", packet, ask, lambda r: contracts.planned(r, evidence, settings["edit"], tree, ids)
+            "edit",
+            "review/group",
+            packet,
+            ask,
+            lambda r: contracts.planned(r, evidence, settings["edit"], tree, ids),
+            reader=reader,
         )
         if plan["status"] == "unsafe":
             raise Refusal("Unsafe review plan.")
+        if plan["status"] == "needs_clarification":
+            state["question"] = " ".join(plan["points"])
         if plan["status"] != "ok":
             return blocked(" ".join(plan["points"]))
         packet["handoffs"] = {"review-plan": plan}
@@ -148,6 +231,7 @@ def review_round(tree, settings, info, guidance, ask, checks):
         diff = candidate_diff(tree, candidate["files"])
     elif verify:
         results, failures = bounded("verification", lambda _: checks({}, 1))
+        validate_checks(settings, results, failures)
         emit(
             "verification",
             "failed" if failures else "succeeded",
@@ -160,19 +244,40 @@ def review_round(tree, settings, info, guidance, ask, checks):
     # Only publish answers about a candidate if the entire batch can actually be committed.
     if candidate:
         for item in items:
-            if set(answered_paths.get(item["key"], [])) & candidate["files"].keys():
+            if item["key"] in answers:
                 verify.append(item)
+    if candidate:
+        reader = checks.reader(candidate["files"])
     tested_answers = {}
     for item in changes + verify:
-        packet = dict(base, feedback=item, diff=diff, checks=results, current_excerpt=excerpts.get(item["key"], ""))
+        packet = dict(
+            base,
+            feedback=item,
+            assessment=decisions[item["key"]],
+            diff=diff,
+            checks=results,
+            current_excerpt=excerpts.get(item["key"], ""),
+        )
+        if candidate:
+            packet["current_excerpt"] = ""
+            packet["evidence"] = evidence.copy()
+            for path in candidate["files"]:
+                packet["evidence"][path] = ""
         if item in changes:
             packet["requested_work"] = [w for w in plan["work"] if item["request_id"] in w["requests"]]
         if candidate:
             packet["changed_paths"] = sorted(candidate["files"])
         stage = "review/answer" if item in changes else "review/verify"
         reply = model_stage(
-            "publish", stage, packet, ask, lambda r: handoff(r, {*evidence, *(candidate or {}).get("files", {})})
+            "publish",
+            stage,
+            packet,
+            ask,
+            lambda r: handoff(r, {*packet["evidence"], *(candidate or {}).get("files", {})}),
+            reader=reader,
         )
+        if reply["status"] == "needs_clarification":
+            state["question"] = " ".join(reply["points"])
         if reply["status"] == "unsafe":
             raise Refusal("Unsafe review response.")
         if (
@@ -183,10 +288,20 @@ def review_round(tree, settings, info, guidance, ask, checks):
             return blocked("The available evidence did not confirm every request. No change published.")
         tested_answers[item["key"]] = " ".join(reply["points"]) + " Evidence: " + ", ".join(reply["paths"])
     answers.update(tested_answers)
-    return dict(review=info, answers=answers, candidate=candidate, tests_failing=False, outstanding=[])
+    if any(text_error(answer, 1200) or safe_text(answer, 1200) != answer for answer in answers.values()):
+        raise Refusal("Response is sensitive or too long for publication.")
+    return dict(
+        review=info,
+        answers=answers,
+        candidate=candidate,
+        tests_failing=False,
+        outstanding=[],
+        actions={k: v["action"] for k, v in decisions.items()},
+        checked=bool(results),
+    )
 
 
-def main():
+def main(report):
     settings = config()
     temp = Path(os.environ["RUNNER_TEMP"])
     info = json.loads((temp / "goose-review.json").read_text())
@@ -206,9 +321,19 @@ def main():
         finally:
             checks.close()
     if result is None:
-        log("outcome", "No new feedback from repository writers.")
+        report.update(reason="empty", verification="not_required")
         return
     payload = json.dumps(result, sort_keys=True, ensure_ascii=False).encode()
+    report.update(
+        payload=result,
+        digest=hashlib.sha256(payload).hexdigest(),
+        reason="clarification" if result.get("needs_input") else "incomplete" if result["outstanding"] else "ready",
+        verification=(
+            "failed"
+            if result["tests_failing"]
+            else "passed" if result.get("checked") else "unknown" if result["outstanding"] else "not_required"
+        ),
+    )
     (temp / "goose-candidate.json").write_bytes(payload)
     with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
         print("candidate_sha256=" + hashlib.sha256(payload).hexdigest(), file=stream)
@@ -218,4 +343,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    reporting.run_work(main)

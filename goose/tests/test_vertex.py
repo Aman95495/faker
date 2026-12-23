@@ -43,7 +43,7 @@ class VertexTests(unittest.TestCase):
         for stage, extra in [
             ("context", []),
             ("change-review", []),
-            ("review/triage", ["intents"]),
+            ("review/triage", ["intents", "confidence", "assessment", "action"]),
             ("swarm/manager", ["target", "kind", "work"]),
             ("surgical-changes", ["kind", "work"]),
             ("review/group", ["kind", "work"]),
