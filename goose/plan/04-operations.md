@@ -21,15 +21,21 @@ The first row stays visible when you switch between single-agent, swarm and revi
 
 | Display | Meaning |
 |---|---|
-| Estimated model cost | USD for requests with a known price. Excludes GitHub Actions, discounts, credits, tax and any separate services. A dash means the price is unavailable. |
+| Model cost | USD for requests with a known price. Excludes GitHub Actions, discounts, credits, tax and any separate services. The label distinguishes a CLI report from a Vertex estimate. A dash means the price is unavailable. |
 | Total tokens | Input and output combined. Cached input is part of input. Reasoning tokens are part of output. A partial total has an asterisk. |
 | Elapsed time | GitHub run start to the current browser clock while live, then the recorded run finish. Includes runner setup, tool work, tests and intentional pacing. |
-| API requests or AI sessions | Vertex HTTP requests, including tool turns, or one session per other CLI invocation. The coverage label counts records that supplied token totals. |
-| Retries | Waits and format corrections requested by the runner. The separate repair count describes follow-up editing rounds. Edits count successful write tool actions and can include repeated changes to one file. |
+| Observations or AI sessions | Vertex HTTP measurements including tool turns, or one session per other CLI invocation. A session that ends without any observation adds one unavailable placeholder, so this is not an invoice request count. The coverage label counts records that supplied token totals. |
+| Retries | Observed retry starts. A wait or a suppressed retry does not increment this counter on current runs. The separate repair count describes follow-up editing rounds. Edits count successful write tool actions and can include repeated changes to one file. |
 
-**Usage details** separates stages from individual agent steps. These are two views of the same spend. Do not add them together. For example, a swarm editing stage can include coordination, a test writer and an implementer. A review round can have several triage calls. The terminal also prints a final summary when usage is available.
+**Usage details** separates stages, individual agent steps and sessions. These are three views of the same spend. Do not add them together. For example, a swarm editing stage can include coordination, a test writer and an implementer. A review round can have several triage calls. The terminal also prints a final summary when usage is available.
+
+The activity panel counts successful operations by owner, including manager edits before an implementation stage. A replacement followed by reversal counts twice. The last collected net file count compares the workspace with its base. Review cards distinguish the decision, supporting evidence, unresolved work and publication receipt.
+
+Each phase numbers complete events and closes with a final count. The viewer retains 400 recent activity rows plus counters. Gaps, expired artifacts, missing final counts and legacy batches restrict coverage. After 90 seconds of quiet activity the feed can be stale while the job is still running. A delayed Actions poll is separate from a silent agent. Inspect the independent job and delivery records before acting.
 
 ### Pricing and coverage
+
+Budget checks happen before retry waits and harness sessions, again after pacing, and before each observable Vertex request. Internal calls inside other CLI processes cannot be individually admitted. A missing required measurement blocks more model work. An already admitted operation can exceed the allowance. Cost admission rounds each observation up to a microdollar. Resume gives the new run a separate allowance. Historical unknown usage remains unknown.
 
 [Google's standard global text rates](https://cloud.google.com/model-garden/pricing) for Vertex Gemini 3.8 Flash are recorded in [usage.py](../runner/usage.py). Rates are USD per million tokens.
 
@@ -40,7 +46,7 @@ The first row stays visible when you switch between single-agent, swarm and revi
 
 Each Vertex stream contributes its last available [usage record](https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/rest/v1/GenerateContentResponse) once. The runner prices only consistent counts for this model. Check the rate table before relying on future estimates. For other Goose providers the viewer uses CLI token totals when available and leaves price unknown. This includes free-tier keys whose billing status cannot be established from the transcript. Claude Code can report a session cost directly.
 
-The usage feed contains only model and stage identifiers, numeric counts and an event ID. Uploaded duplicates are ignored. Totals survive the rolling event window. Missing batches, interrupted connections or withheld provider metadata can make totals incomplete. A coverage count is relative to events received. Use the provider invoice for exact charges.
+Each observation carries run, attempt, role, time, session, observation ID, model, metering quality, pricing basis and allowlisted numeric usage. Unknown dimensions stay absent. The work receipt stores independent attempt totals. When totals disagree the bar uses that receipt and the breakdown remains partial. Uploaded duplicates are ignored. Totals survive the rolling event window. Missing batches, interrupted connections or withheld provider metadata can make totals incomplete. A coverage count is relative to events received. Use the provider invoice for exact charges.
 
 ## What to do next
 
@@ -64,7 +70,7 @@ The usage feed contains only model and stage identifiers, numeric counts and an 
 | --- | --- | --- |
 | Retry a model stage | Same stage data, plus a safe correction when appropriate. Editing retries can see workspace state. | Two transient retries with 60 and 120 second waits, plus one recoverable format correction. |
 | Repair a candidate | Current files, selected plan, diff, available review findings and failed checks. | One initial edit plus two repairs. A session allows 40 turns, 15 minutes and six test requests, subject to the job deadline. |
-| Resume by run ID | Original task, recent clarifications and the valid prefix of the plan. Validated review and check feedback return only with a complete restored plan. | A new dispatch with a fresh base, fresh files and three candidate attempts. Up to five clarifications are retained. |
+| Resume by run ID | Original task, all accepted clarifications and the valid prefix of the plan. Validated review and check feedback return only with a complete restored plan. | A new dispatch with a fresh base, fresh files and three candidate attempts. A sixth clarification is refused. A changed policy, base or new answer invalidates decisions. |
 
 Verification and publication each allow one transient retry. Permanent authentication failures and unsafe content stop the relevant operation. A lost final edit summary or exhausted provider retries can still leave useful files for validation and review.
 

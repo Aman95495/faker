@@ -2,6 +2,10 @@
 
 Use this record when the workflow, prompts, configuration, tests or dashboard change. The [project timeline](01-project.md) covers the original proof of concept.
 
+## December 22, 2026 · Controller and verification changes
+
+[Delivery record](13-delivery.md) covers local implementation, operator grants, the preserved-test experiment and rollout restrictions. No remote deployment.
+
 ## December 22, 2026 · Review and repair evidence
 
 A bug patch passed configured tests but failed an independent case. A separate feature patch failed the full suite. Both repairs left it unchanged. The [follow-up](12-harness-review.md) distinguishes reviewer predictions from observed checks and preserves more useful error context inside the existing payload limit.

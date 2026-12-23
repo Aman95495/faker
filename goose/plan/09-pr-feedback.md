@@ -10,7 +10,7 @@ Goose assesses each conversation for questions, verification requests, changes, 
 
 ## Keeping feedback tied to code
 
-Each change request gets a round-local ID. The [file plan](11-execution-contracts.md) must cover all those IDs. Each conversation retains its own excerpt even when several refer to one file. A final reply must cite every changed file linked to its request. If another change affects an earlier answer, the runner asks for verification against the tested diff. A blocked round keeps candidate-dependent replies pending.
+Each change request gets a round-local ID. The [file plan](11-execution-contracts.md) must cover all those IDs. Each conversation retains its own excerpt even when several refer to one file. A final reply must cite every changed file linked to its request. Every earlier answer is reconsidered against the final candidate after any edit, including indirect dependencies. Intent and action are separate fields. Low confidence defers the decision. Suggestions require an assessment of trade-offs. A blocked round keeps candidate-dependent replies pending.
 
 ## Reading ordinary reviews
 

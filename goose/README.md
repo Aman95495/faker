@@ -17,9 +17,9 @@ bash goose/run.sh --resume 123456789 'Use en_US'    # continue a stopped run wit
 
 Tasks can be multi-line Markdown up to 12,000 characters, and answers up to 4,000. Without text, the first file is the task and the remaining files are appended as attachments. The publisher shortens the first nonblank task line to at most 72 characters and prefixes it with `Goose:` or `Tests failing:`. In VS Code, use **Terminal → Run Task** and choose one of the `Goose:` tasks: run a typed task, run the open file, run several files, or resume a run.
 
-The launcher uses the current branch's pushed runner and watches its exact GitHub Actions run. New tasks start from the pinned default branch. Review rounds use the latest head of the selected same-repository PR. See [the review guide](plan/09-pr-feedback.md). The terminal shows the run link, stage progress, final outcome and any draft PR link.
+The launcher requires the pushed default branch and watches its exact GitHub Actions run. New tasks start from the pinned default branch. Review rounds use the latest head of the selected same-repository PR. See [the review guide](plan/09-pr-feedback.md). The terminal shows the run link, stage progress, final outcome and any draft PR link.
 
-The [usage bar](plan/04-operations.md#read-the-usage-bar) stays above every view. It shows estimated model spend, measured tokens, elapsed time, requests or sessions, retries and repairs for this run. Open **Usage details** for the stage and agent breakdown. Missing prices display as a dash. An estimate is not a billing limit.
+The [usage bar](plan/04-operations.md#read-the-usage-bar) stays above every view. It shows model cost when reported or estimable, known tokens, elapsed time, usage observations, started retries and repair attempts for this run. Open **Usage details** for stage, role and session breakdowns. The viewer labels incomplete activity independently of the final delivery receipt. Missing prices display as a dash. An estimate is not a billing limit.
 
 ## Install in another repository
 
@@ -56,7 +56,7 @@ The `agent` block in `project.yml` selects the default model. Private repositori
 
 - **Vertex AI Express Mode** for a private repository uses a dedicated key and the [private setup instructions](plan/02-usage.md#vertex-ai-express-mode). Check model access and billing before dispatch.
 - **Another provider through Goose:** Goose supports many providers. Change `provider`, `model` and `key_env`, for example `"provider": "anthropic", "model": "claude-sonnet-5-5", "key_env": "ANTHROPIC_API_KEY"` or `"provider": "openai", "key_env": "OPENAI_API_KEY"`. Put that provider's key in `GOOSE_MODEL_API_KEY`. The runner passes the key to the harness only under `key_env`.
-- **Claude Code** runs with built-in tools and session persistence disabled. Set `"harness": "claude-code"`, choose a Claude model and set `"key_env": "ANTHROPIC_API_KEY"`. The workflow installs a pinned CLI. It receives the packet on stdin and connects to the workspace MCP server only for edit and repair sessions.
+- **Claude Code** runs with built-in tools and session persistence disabled. Set `"harness": "claude-code"`, choose a Claude model and set `"key_env": "ANTHROPIC_API_KEY"`. The workflow installs a pinned CLI. It receives the packet on stdin and connects to MCP with the permissions assigned to the current role.
 - **Pacing** uses `pace_seconds` to space harness invocations. A single editing session can make multiple model requests. Tool replies are spaced at least four seconds apart. Concurrent runs share provider limits.
 
 **Adding another harness**, for example Aider or Codex CLI, means changing three places:
@@ -70,15 +70,15 @@ Earlier versions read the secret `GOOSE_GEMINI_FREE_API_KEY`. The workflow still
 
 ## How the agent implements a change
 
-The runner collects evidence and checks the result. Planning and review use the supplied evidence without workspace tools. Implementation and repair can explore files, edit them and run configured checks.
+The runner collects evidence and checks the result. Planning and review can search and inspect authorized files through read-only tools. Implementation and repair can explore files, edit them and run configured checks.
 
 | Step | Kind | What happens |
 | --- | --- | --- |
-| Evidence collection | fixed | Collect tracked excerpts for the task |
-| Planning stages (`flow.yml`) | model, no tools | Each stage returns a validated JSON handoff |
+| Evidence collection | fixed | Rank navigation hints and include bounded project guidance |
+| Planning stages (`flow.yml`) | model, read access | Each stage returns a validated JSON handoff |
 | Implementation | **agent session** | Explore, write a failing test, fix, run tests, iterate |
 | Scope and syntax validation | fixed | The candidate must stay in `edit` scope, change at most 6 files, pass credential screening and parse successfully for changed Python files |
-| Change review | model, no tools | Independent review of the actual diff |
+| Change review | model, read access | Independent review of the actual diff |
 | Verification | fixed | `focused` and `full` checks on a clean snapshot in an isolated container |
 | Repair 1 and 2 | **agent session** | Same loop, given the failures and review findings |
 | Publication | fixed | A fresh job verifies the tested bytes and opens the draft |
@@ -95,7 +95,11 @@ Each editing session has a limit of 40 turns or 15 minutes. If the final summary
 
 ## Choose a workflow
 
-The single-agent flow uses `prompts/singleAgent`. [Swarm mode](plan/06-swarm.md) uses `prompts/multiAgent` and private assignments. [Review rounds](plan/09-pr-feedback.md) use `prompts/reviewAddressAgent` and can delegate the grouped edit with `--swarm --pr`. Only the runner executes tests for the swarm. Version 2 checkpoints require the new contracts. Start a fresh run for older checkpoints.
+The single-agent flow uses `prompts/singleAgent`. [Swarm mode](plan/06-swarm.md) uses `prompts/multiAgent` and private assignments. [Review rounds](plan/09-pr-feedback.md) use `prompts/reviewAddressAgent` and can delegate the grouped edit with `--swarm --pr`. The swarm manager can implement directly and invoke named tests. Specialists have scoped grants. The trusted runner verifies integrated work. Version 3 checkpoints bind the configuration and prompts. Version 2 loads only for fresh planning.
+
+## Deployment policy
+
+Read the [local delivery report](plan/13-delivery.md) before rollout. Configure the read allowlist, protect the default branch and controller, and independently restrict which refs can use secrets. New private installations require administrative validation. Review project tests and controls for scope. Use synthetic data until those checks pass.
 
 ## Change the single-agent flow
 
@@ -109,7 +113,7 @@ The single-agent flow uses `prompts/singleAgent`. [Swarm mode](plan/06-swarm.md)
 - **Edit a stage:** change its prompt file. Prompts must contain 1 to 6,000 characters and must not contain `{{`, `{%` or `{#`; the tests enforce both.
 - **Remove or reorder stages:** change `plan`, and keep the roles pointing at stages that still exist. `setup.sh` and the tests reject a flow whose stage has no prompt, whose id is reserved, or whose roles name a missing stage.
 
-Single-agent stages share the following fields, with stage-specific rules in `runner/contracts.py` for order, coverage and file selection. `status`, 1 to 4 `points` and up to 6 cited `paths`. A status other than `ok` stops planning. Unsafe stops cannot be resumed. The steps after planning are fixed, because the runner's safety guarantees depend on them: edit, change review, isolated verification, at most two repairs, then publication. Only their prompts (`edit.md`, `repair.md`, `change-review.md`) and the session tools can change.
+Each planning reply has a status, 1–4 observations and up to six authorized paths. The work stage also returns a typed file plan. Execution settings choose review and verification order, prompts, allowed tool subsets and per-stage limits. Both independent review and deterministic verification remain mandatory. See the [configuration example and limits](plan/13-delivery.md).
 
 ## Folder layout
 
@@ -123,11 +127,11 @@ goose/
 ├── prompts/         one Markdown file of guidance per model stage
 ├── install/         files copied outside goose/: Goose workflow, Goose test workflow, VS Code tasks
 ├── runner/          code that runs in GitHub Actions
-│   ├── action.yml, relay.mjs, package*.json   local action that streams redacted progress
+│   ├── action.yml, relay.mjs, batches.mjs, package*.json   local action that streams redacted progress
 │   ├── pipeline.py  plan, edit, review and verify, plus checkpoints
 │   ├── vertex.py    private Vertex Express streaming adapter
 │   ├── agents.py    harness adapters: Goose and Claude Code
-│   ├── tools.py     MCP server with the editor tools for implement and repair sessions
+│   ├── tools.py     MCP server enforcing reader, editor and specialist capabilities
 │   ├── publish.py   project.yml validation; revalidates the tested candidate and opens the draft
 │   └── progress.py  flow loading, event schema, redaction, retry budget and task-text rules
 ├── dashboard/       local viewer, styles, interactions and mascot sheet
@@ -142,7 +146,7 @@ GitHub-hosted runners are single-use virtual machines, so a later run cannot rea
 
 When the pipeline stops before a passing result, it normally saves a `goose-checkpoint` artifact for seven days. It includes the task, clarifications, validated planning handoffs and available review and check feedback. Candidate files stay out of the checkpoint. Unsafe stops, early setup failures and failures after a passing candidate reaches publication can leave no checkpoint.
 
-`bash goose/run.sh --resume RUN_ID "answer"` starts a new run on a fresh runner. Check the original run’s artifacts for `goose-checkpoint` before resuming. The new run checks that `RUN_ID` is a completed manual dispatch of the same workflow in the same repository, downloads its checkpoint and pins the current default branch. If the base commit changed or the checkpoint has no base, planning restarts with the task and clarifications. Otherwise the runner revalidates each saved handoff against freshly collected evidence. The run continues at the first stage that is missing, stopped or no longer valid, so a question asked by `think-before-coding` is answered by rerunning `think-before-coding` with the answer added as a clarification. A clarification raised during editing or change review restarts planning with the new guidance. When the whole plan is restored, editing starts again from the base with the earlier review and test feedback, with a fresh budget of three attempts. A new answer is appended to the last four clarifications.
+Run the resume command with the earlier run ID and an optional answer. Each resume starts from a clean checkout. A new answer, base change, old checkpoint or changed policy triggers replanning. Up to five answers are preserved. A sixth is refused with instructions to consolidate. Eligible prefixes are revalidated. Candidate content stays out of checkpoints. Earlier file names, digests, failed checks and observations describe discarded files and must be verified again. A fresh dispatch starts a new budget. PR rounds always refresh the live head and conversations.
 
 ## Configure the project and prompts
 
@@ -176,6 +180,6 @@ Progress artifacts contain bounded task text, approved repository excerpts, acce
 
 ## Retries and repairs
 
-Each model stage allows up to two retries for transient provider failures, with waits of 60 and 120 seconds, and one correction for a recoverable response format error. Verification and publication each allow one transient retry. The publisher checks the existing run branch and draft against the tested candidate before reusing them.
+Each model stage allows up to two retries for transient provider failures, with waits of 60 and 120 seconds, and one correction for a recoverable response format error. Verification can retry a transient operation once. Uncertain publication writes require reconciliation and are never blindly repeated. The publisher checks the existing run branch and draft against the tested candidate before reusing them.
 
 An edit that misses its anchor returns an error to the agent. Python syntax errors are reported after writing so the agent can fix them in place. The runner validates the files again before review. An invalid candidate, a review requesting changes or failed checks can trigger a repair in the same workspace. The run allows one implementation attempt and up to two repairs, independently of provider retries.

@@ -11,7 +11,7 @@ gh auth status --hostname github.com
 python3 -B -m goose.runner.pipeline config
 ```
 
-Confirm that origin is your intended repository. In private repositories, run the launcher from the default branch. The current branch must be pushed at its local commit, with clean runner and workflow files. The launcher uses that branch’s **runner**. The code it edits comes from the **default branch** at checkout time. For example, a new runner on a feature branch can test itself against Faker’s master even before the runner changes merge. Local uncommitted product edits are absent from that hosted checkout.
+Confirm that origin is your intended repository. Run the launcher from the pushed default branch in every repository. The current branch must be pushed at its local commit, with clean runner and workflow files. The launcher uses that branch’s **runner**. The code it edits comes from the **default branch** at checkout time. For example, a new runner on a feature branch can test itself against Faker’s master even before the runner changes merge. Local uncommitted product edits are absent from that hosted checkout.
 
 ## Install in a different project
 
@@ -24,6 +24,7 @@ Confirm that origin is your intended repository. In private repositories, run th
 | Setting | What to choose |
 | --- | --- |
 | `agent` | Harness, provider, model, provider key variable and pacing. Faker uses Goose, Google, Gemini 3.1 Flash-Lite and 40 seconds. Check your project’s quota before dispatch. |
+| Read scope and controls | Configure authorized paths and checks against preserved tests. See [delivery](13-delivery.md). |
 | `context` and `search` | Approved project guides and patterns for relevant sources and tests. Include local contributor instructions here. |
 | `private_agents` | Optional list of additional private profiles matching the agent schema. The approved identity selects one profile. |
 | `edit` | Narrow patterns for files the agent can modify. Protected files remain blocked. |

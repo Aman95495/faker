@@ -2,6 +2,10 @@
 
 Paths below are relative to [goose/](../). The numbered documents and illustrations in [plan/](README.md) form the project record. The runner does not load this guide as a prompt.
 
+## New controller coverage
+
+[Delivery tests](../tests/test_delivery.py) exercise role-specific tools, the manager's direct mode, repeated consultation, conditional inputs, timeout isolation, spending admission and Docker control checks. [Manager action prompt](../prompts/multiAgent/act.md) guides continued implementation and specialist requests. The [delivery report](13-delivery.md) records the current boundaries and local evidence.
+
 ## Entry points and configuration
 
 Local reports in `result/` may include private screenshots and repository links. Exclude them when sharing the runner.
