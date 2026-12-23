@@ -90,7 +90,7 @@ class VertexTests(unittest.TestCase):
         log.assert_called_once_with("check", "Vertex finish MAX_TOKENS")
 
     @patch("goose.runner.vertex.http.client.HTTPSConnection")
-    def test_single_editor_effort_preserves_tools_and_limits(self, https):
+    def test_editor_and_manager_effort_preserves_tools_and_limits(self, https):
         import subprocess
 
         upstream = https.return_value
@@ -115,11 +115,14 @@ class VertexTests(unittest.TestCase):
         ):
             agent = GooseAgent(Path(temp), SETTINGS)
             agent.budget = {"calls": 60, "seconds": 3000}  # Synthetic responses omit billing data.
-            for stage in ("edit", "repair", "review/edit", "review/repair", "swarm/implementer", "swarm/tester"):
+            for stage in (
+                "edit", "repair", "swarm/manager", "review/edit", "review/repair",
+                "swarm/implementer", "swarm/tester",
+            ):
                 with self.subTest(stage=stage), tempfile.TemporaryDirectory() as directory:
-                    agent.run(Path(directory), stage, {"task": "Example"}, workspace=["workspace"])
+                    agent.run(Path(directory), stage, {"task": "Example", "available": ["self"]}, workspace=["workspace"])
                     sent = json.loads(upstream.request.call_args.args[2])
-                    if stage in ("edit", "repair"):
+                    if stage in ("edit", "repair", "swarm/manager"):
                         self.assertEqual(sent["generationConfig"].pop("thinkingConfig"), {"thinkingLevel": "LOW"})
                     self.assertEqual(sent, original)
 

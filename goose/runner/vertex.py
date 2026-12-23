@@ -51,7 +51,7 @@ def report_finish(line, finishes=None):
 
 
 @contextmanager
-def vertex_session(env, key, model, schema=None, meter=None, finishes=None, *, single_editor=False, guard=None, admit_body=None):
+def vertex_session(env, key, model, schema=None, meter=None, finishes=None, *, low_effort=False, guard=None, admit_body=None):
     # Goose speaks the Gemini Developer API. Keep the Vertex key out of its process.
     token = secrets.token_hex(32)
     method = f"{model}:streamGenerateContent?alt=sse"
@@ -89,7 +89,7 @@ def vertex_session(env, key, model, schema=None, meter=None, finishes=None, *, s
             try:
                 if schema is not None:
                     body = structured_request(body, model, schema)
-                elif single_editor and model == "gemini-3.8-flash":
+                elif low_effort and model == "gemini-3.8-flash":
                     # Preserve Goose's tool declarations and the full output allowance.
                     data = json.loads(body)
                     data.setdefault("generationConfig", {})["thinkingConfig"] = {"thinkingLevel": "LOW"}

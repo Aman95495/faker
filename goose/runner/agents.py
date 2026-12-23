@@ -523,7 +523,7 @@ class GooseAgent(Agent):
                 lambda usage: self.measure(stage, usage),
                 admit_body=self.admit_vertex,
                 finishes=finishes,
-                single_editor=bool(workspace) and stage in ("edit", "repair"),
+                low_effort=bool(workspace) and stage in ("edit", "repair", "swarm/manager"),
             )
         with session as statuses:
             result = self.launch(
