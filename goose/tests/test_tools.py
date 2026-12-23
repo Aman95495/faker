@@ -189,6 +189,9 @@ class WorkspaceToolTests(unittest.TestCase):
                     self.assertIn("refused", trace)
 
     def test_mcp_stdio_handshake_and_call(self):
+        fixture = self.workspace.root / "tests/sample.py"
+        fixture.parent.mkdir(exist_ok=True)
+        fixture.write_text(SOURCE)
         settings = {"root": str(self.workspace.root), "state": str(self.workspace.state), "stage": "edit", "image": "i"}
         messages = [
             {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
@@ -198,7 +201,7 @@ class WorkspaceToolTests(unittest.TestCase):
                 "jsonrpc": "2.0",
                 "id": 3,
                 "method": "tools/call",
-                "params": {"name": "read_file", "arguments": {"path": "faker/a.py"}},
+                "params": {"name": "read_file", "arguments": {"path": "tests/sample.py"}},
             },
             {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "run_shell", "arguments": {}}},
         ]

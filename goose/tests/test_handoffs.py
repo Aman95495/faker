@@ -118,6 +118,7 @@ class PlanningHandoffTests(unittest.TestCase):
             os.environ, RUNNER_TEMP=temp, GOOSE_MODEL_API_KEY="mock"
         ):
             ask = GooseAgent(Path(temp), AGENT)
+            ask.budget = {"calls": 60, "seconds": 3000}  # Synthetic responses omit billing data.
             with patch("goose.runner.agents.time.sleep"), redirect_stdout(io.StringIO()) as output:
                 with patch(
                     "goose.runner.agents.subprocess.run", return_value=completed('{"points":["untrusted sample')

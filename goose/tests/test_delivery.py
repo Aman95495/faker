@@ -182,6 +182,7 @@ class Delivery(unittest.TestCase):
 
         with patch.dict(os.environ, RUNNER_TEMP=str(self.temp), GOOSE_MODEL_API_KEY="mock-key"):
             agent = ClaudeCodeAgent(self.temp, CLAUDE)
+            agent.budget = {"calls": 60, "seconds": 3000}  # Synthetic responses omit billing data.
         with patch.object(agent, "run", side_effect=subprocess.TimeoutExpired("session", 2)):
             with self.assertRaises(TransientError):
                 agent("context", {}, workspace=["reader"])

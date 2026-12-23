@@ -114,6 +114,7 @@ class VertexTests(unittest.TestCase):
             patch("goose.runner.agents.subprocess.run", side_effect=invoke),
         ):
             agent = GooseAgent(Path(temp), SETTINGS)
+            agent.budget = {"calls": 60, "seconds": 3000}  # Synthetic responses omit billing data.
             for stage in ("edit", "repair", "review/edit", "review/repair", "swarm/implementer", "swarm/tester"):
                 with self.subTest(stage=stage), tempfile.TemporaryDirectory() as directory:
                     agent.run(Path(directory), stage, {"task": "Example"}, workspace=["workspace"])
@@ -139,6 +140,7 @@ class VertexTests(unittest.TestCase):
             patch("goose.runner.agents.subprocess.run") as run,
         ):
             agent = GooseAgent(Path(temp), SETTINGS)
+            agent.budget = {"calls": 60, "seconds": 3000}  # Synthetic responses omit billing data.
             for sequence in ((limited,), (limited, stopped), (limited, b"data: {}")):
 
                 def invoke(*args, env, **kwargs):

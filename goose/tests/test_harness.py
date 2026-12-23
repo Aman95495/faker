@@ -116,6 +116,7 @@ class TurnLimitTests(unittest.TestCase):
             redirect_stdout(io.StringIO()),
         ):
             agent = make_agent(Path(temp), settings)
+            agent.budget = {"calls": 60, "seconds": 3000}  # Synthetic responses omit billing data.
             reply = model_stage("repair-1", "repair", packet, agent, lambda reply: reply)
         self.assertEqual(reply, OK)
         self.assertEqual(run.call_count, 2)
