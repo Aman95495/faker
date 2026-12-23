@@ -80,14 +80,24 @@ def review_round(tree, settings, info, guidance, ask, checks):
             or not 1 <= len(intents) <= 5
             or any(i not in choices for i in intents)
             or len(set(intents)) != len(intents)
-            or (action is not None and action not in ("answer", "verify", "implement", "partial", "decline", "clarify"))
-            or (action is None and ("change" in intents) != (verdict["status"] == "revise"))
-            or (action is not None and (action in ("implement", "partial")) != (verdict["status"] == "revise"))
-            or ("suggestion" in intents and not assessment.strip())
-            or ("verify" in intents and action in ("answer", "decline"))
         ):
             raise MalformedObservations(
-                "Give distinct intents, a separate action and a suggestion trade-off. Use revise for implement or partial."
+                "Give 1-5 distinct intents from question, verify, change, suggestion, disagree. "
+                "Use change for a requested edit and verify for a check."
+            )
+        if action is not None and action not in ("answer", "verify", "implement", "partial", "decline", "clarify"):
+            raise MalformedObservations("Choose action answer, verify, implement, partial, decline or clarify.")
+        editing = "change" in intents if action is None else action in ("implement", "partial")
+        if editing != (verdict["status"] == "revise"):
+            raise MalformedObservations(
+                "Set an explicit action. Use status revise for implement or partial and ok for non-edit actions."
+            )
+        if "suggestion" in intents and not assessment.strip():
+            raise MalformedObservations("A suggestion needs an assessment string comparing trade-offs, up to 500 characters.")
+        if "verify" in intents and action in ("answer", "decline"):
+            raise MalformedObservations(
+                "A verification request cannot be answered or declined without checks. "
+                "Use verify for checks alone, implement or partial for edits, or clarify for missing information."
             )
         if action is None:
             action = "implement" if verdict["status"] == "revise" else "verify" if "verify" in intents else "answer"

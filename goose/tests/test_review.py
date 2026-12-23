@@ -23,6 +23,24 @@ class ReviewRoundTests(unittest.TestCase):
         self.agent = Mock()
         self.checks = Mock()
 
+    def test_triage_retry_reports_specific_contract_without_echoing_values(self):
+        for bad, reason in [
+            (dict(intents=["private-value"]), "distinct intents"),
+            (dict(intents=["change"], action="private-value"), "Choose action"),
+            (dict(intents=["change"], action="implement"), "status revise"),
+            (dict(intents=["suggestion"], action="decline"), "assessment"),
+            (dict(intents=["verify"], action="answer"), "verification"),
+        ]:
+            with self.subTest(reason=reason):
+                self.agent.reset_mock()
+                self.agent.side_effect = [dict(self.ok, **bad)] + [dict(self.ok, intents=["question"])] * 2
+                self.run_round()
+                correction = self.agent.call_args_list[1].args[1]["schema_repair"]
+                self.assertIn(reason, correction)
+                self.assertNotIn("private-value", correction)
+                self.assertEqual(self.agent.call_count, 3)
+                self.checks.assert_not_called()
+
     def plan(self, *ids):
         return dict(
             self.ok,
